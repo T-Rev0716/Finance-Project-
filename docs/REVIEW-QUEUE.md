@@ -12,6 +12,15 @@ This increment builds on the data-integrity branch, without merging it or deploy
 - Existing analyses gain the workflow without migration of their financial data.
 - Top-holdings table scrolls locally on narrow screens.
 
+## Follow-up dates and worklist (December 2026)
+
+- A finding with the Follow-up status can carry a date. Other statuses reject one (422).
+- Dates live in `review_due_dates`, keyed by review revision, so history shows the date each
+  revision had. The separate table leaves existing databases and backups valid.
+- `GET /worklist` lists Discussed and Follow-up findings across analyses, soonest date first.
+  Untouched findings are counted in the analysis list instead. "Overdue" is decided in the
+  browser against the advisor's local date.
+
 ## Scope boundaries
 
 Update: household profiles and valuation dates are now implemented in the subsequent

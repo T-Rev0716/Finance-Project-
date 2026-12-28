@@ -55,6 +55,7 @@ def verify_client_report(page, out):
     card.get_by_role('button', name='Save review', exact=True).click()
     expect(card.get_by_role('status')).to_have_text('Review saved.')
 
+    page.get_by_role('tab', name='Client report').click()
     section = page.get_by_role('region', name='Client report')
     section.get_by_role('button', name='Prepare client report').click()
     summary = section.get_by_label('Client-facing summary', exact=True)
@@ -162,8 +163,10 @@ def _check_sources_refresh(page, out):
     """Prepare a report first, then change sources; the draft wording must survive."""
     api = SameSiteApi(page)
     page.set_viewport_size({'width': 1440, 'height': 1000})
-    page.get_by_role('button', name='margaret retiree tech heavy', exact=True).click()
-    expect(page.get_by_role('heading', name='margaret_retiree_tech_heavy.csv')).to_be_visible()
+    page.get_by_role('link', name='Overview', exact=True).click()
+    page.get_by_role('button', name='Margaret, retired at 62').first.click()
+    expect(page.get_by_role('heading', name='Margaret, retired at 62')).to_be_visible()
+    page.get_by_role('tab', name='Client report').click()
     aid = api.get(f'/analyses').json()['analyses'][0]['id']
     section = page.get_by_role('region', name='Client report')
     section.get_by_role('button', name='Prepare client report').click()
@@ -185,10 +188,13 @@ def _check_sources_refresh(page, out):
 
     # Attaching a household above the report makes it available, but not selected.
     hid = api.get(f'/households').json()['households'][0]['id']
+    page.get_by_role('tab', name='Review').click()
     page.get_by_label('Saved household', exact=True).select_option(str(hid))
     page.get_by_role('button', name='Attach snapshot', exact=True).click()
     page.get_by_role('group', name='Confirm household attachment').get_by_role(
         'button', name='Confirm permanent attachment', exact=True).click()
+    expect(page.get_by_text('This context is fixed to the attached version.', exact=False)).to_be_visible()
+    page.get_by_role('tab', name='Client report').click()
     include = section.get_by_role('checkbox', name=re.compile('^Include '))
     expect(include).to_be_visible()
     expect(include).not_to_be_checked()

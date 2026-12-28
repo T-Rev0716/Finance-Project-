@@ -54,8 +54,8 @@ def verify_households(page, out):
     expect(page.get_by_label('Priorities and values',exact=True)).to_have_value('Changed in another session.')
 
     page.set_viewport_size({'width':1440,'height':1000})
-    page.get_by_role('link',name='Portfolio workspace',exact=True).click()
-    page.get_by_role('button',name='growth concentrated',exact=True).click()
+    page.get_by_role('link',name='Overview',exact=True).click()
+    page.get_by_role('button',name='Concentrated growth').first.click()
     page.get_by_label('Saved household',exact=True).select_option(str(hid))
     page.get_by_role('button',name='Attach snapshot',exact=True).click()
     confirm=page.get_by_role('group',name='Confirm household attachment')
@@ -73,8 +73,6 @@ def verify_households(page, out):
     saved['profile']['name']='Later household name'
     assert api.put(f'/households/{hid}',data={'profile':saved['profile'],'expected_version':4}).status==200
     page.reload()
-    page.get_by_role('button',name='history',exact=True).click()
-    page.get_by_role('button',name='Open',exact=True).first.click()
     expect(page.get_by_text('Browser test household · version 4',exact=True)).to_be_visible()
     expect(page.get_by_text('Changed in another session.',exact=True)).to_be_visible()
     page.screenshot(path=str(out/'household-attached.png'))

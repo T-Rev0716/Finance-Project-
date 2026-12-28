@@ -1,0 +1,79 @@
+export function formatMoney(value: number, cents = false): string {
+  return value.toLocaleString("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: cents ? 2 : 0,
+    maximumFractionDigits: cents ? 2 : 0,
+  });
+}
+
+export function signedMoney(value: number, cents = false): string {
+  return `${value > 0 ? "+" : ""}${formatMoney(value, cents)}`;
+}
+
+export function formatPct(value: number, digits = 1): string {
+  return `${value.toFixed(digits)}%`;
+}
+
+export function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** Calendar dates (YYYY-MM-DD) have no time zone; parsing them as UTC can show the day before. */
+export function formatDay(day: string): string {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+export function localToday(): string {
+  return new Date().toLocaleDateString("en-CA");
+}
+
+export type DueState = "overdue" | "today" | "soon" | "later";
+
+export function dueState(day: string, today = localToday()): DueState {
+  if (day < today) return "overdue";
+  if (day === today) return "today";
+  const [y, m, d] = today.split("-").map(Number);
+  return day <= new Date(y, m - 1, d + 7).toLocaleDateString("en-CA") ? "soon" : "later";
+}
+
+const EVIDENCE_LABELS: Record<string, string> = {
+  ticker: "Ticker",
+  tickers: "Holdings in sector",
+  security_name: "Security",
+  market_value: "Market value",
+  cash_market_value: "Cash value",
+  equity_market_value: "Equity value",
+  portfolio_total: "Portfolio total",
+  weight_pct: "Weight",
+  equity_weight_pct: "Equity weight",
+  sector: "Sector",
+  risk_tolerance: "Stated risk tolerance",
+  account_type: "Account type",
+  is_retirement_account: "Retirement account",
+  cost_basis: "Cost basis",
+  unrealized_gain_loss: "Unrealized gain/loss",
+};
+
+/** Rule evidence as label/value pairs. Unknown keys still appear, so nothing is hidden. */
+export function describeEvidence(evidence: Record<string, unknown>): { key: string; label: string; value: string }[] {
+  return Object.entries(evidence).map(([key, value]) => {
+    let text: string;
+    if (typeof value === "boolean") text = value ? "Yes" : "No";
+    else if (Array.isArray(value)) text = value.join(", ");
+    else if (typeof value === "number") {
+      if (key.endsWith("_pct")) text = `${value}%`;
+      else if (/value|total|basis|gain_loss/.test(key)) text = formatMoney(value, true);
+      else text = String(value);
+    } else text = String(value);
+    return { key, label: EVIDENCE_LABELS[key] ?? key, value: text };
+  });
+}
+
+/** Measured weight and limit behind a finding, when its rule compares percentages. */
+export function findingMeasure(flag: { threshold: string; evidence: Record<string, unknown> }) {
+  const measured = flag.evidence.weight_pct ?? flag.evidence.equity_weight_pct;
+  const limit = /> ([\d.]+)%/.exec(flag.threshold);
+  return typeof measured === "number" && limit ? { measured, limit: Number(limit[1]) } : null;
+}

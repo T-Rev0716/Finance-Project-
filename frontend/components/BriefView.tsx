@@ -6,33 +6,26 @@ import {
   Brief,
   GeneratorInfo,
   briefExportUrl,
-  formatMoney,
   getBrief,
   regenerateBrief,
 } from "@/lib/api";
+import { describeEvidence, formatDateTime, formatMoney } from "@/lib/format";
+
+import { SeverityPill } from "./ui";
 
 const FALLBACK_GENERATOR = "deterministic-fallback-after-llm-failure";
 
-const SEVERITY_TEXT: Record<string, string> = {
-  high: "text-red-700",
-  medium: "text-amber-700",
-  info: "text-sky-700",
-};
-
-const SEVERITY_BORDER: Record<string, string> = {
-  high: "border-l-red-700",
-  medium: "border-l-amber-700",
-  info: "border-l-sky-700",
-};
-
 export default function BriefView({
   analysisId,
-  autoLoadToken,
+  active,
+  exists,
   generatorInfo,
 }: {
   analysisId: number;
-  /** Changing this value (e.g. from a "View Brief" click) triggers an automatic load. */
-  autoLoadToken?: number;
+  /** Whether this tab is showing. */
+  active: boolean;
+  /** A saved brief opens by itself; creating the first one stays an explicit action. */
+  exists: boolean;
   generatorInfo?: GeneratorInfo | null;
 }) {
   const [brief, setBrief] = useState<Brief | null>(null);
@@ -59,16 +52,17 @@ export default function BriefView({
     return run(() => regenerateBrief(analysisId, "llm-v1"));
   }
 
+  const openSaved = active && exists && !brief && !loading && !error;
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional: fetch on external trigger token
-    if (autoLoadToken !== undefined) load();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- intentional: load once the tab is shown
+    if (openSaved) load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoLoadToken]);
+  }, [openSaved]);
 
   return (
-    <section className="rounded-lg border bg-white p-5 print:border-0">
+    <section className="panel print:border-0 print:p-0" aria-label="Meeting brief">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">
+        <h2 className="panel-title">
           Client Portfolio Review Brief
         </h2>
         <div className="flex flex-wrap gap-2 print:hidden">
@@ -76,9 +70,9 @@ export default function BriefView({
             <button
               onClick={load}
               disabled={loading}
-              className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
+              className="btn-primary"
             >
-              {loading ? "Generating…" : "Generate / View Brief"}
+              {loading ? "Generating…" : "Prepare brief"}
             </button>
           )}
           {generatorInfo?.llm_configured &&
@@ -86,7 +80,7 @@ export default function BriefView({
               <button
                 onClick={generateWithLlm}
                 disabled={loading}
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-100 disabled:opacity-50"
+                className="btn-secondary"
               >
                 {brief ? "Regenerate with LLM" : "Generate with LLM"}
               </button>
@@ -95,7 +89,7 @@ export default function BriefView({
             <>
               <a
                 href={briefExportUrl(analysisId, "markdown")}
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-100"
+                className="btn-secondary"
               >
                 Export Markdown
               </a>
@@ -103,13 +97,13 @@ export default function BriefView({
                 href={briefExportUrl(analysisId, "html")}
                 target="_blank"
                 rel="noreferrer"
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-100"
+                className="btn-secondary"
               >
                 Export HTML
               </a>
               <a
                 href={briefExportUrl(analysisId, "pdf")}
-                className="rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium hover:bg-slate-100"
+                className="btn-secondary"
               >
                 Export PDF
               </a>
@@ -119,13 +113,13 @@ export default function BriefView({
       </div>
 
       {error && (
-        <p className="mt-3 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+        <p className="mt-3 rounded-md border border-transparent bg-high-soft p-3 text-sm text-high">
           {error}
         </p>
       )}
 
       {!brief && !error && (
-        <p className="mt-3 text-sm text-slate-500">
+        <p className="mt-3 text-sm text-muted">
           Generates an advisor-presentable brief grounded in this analysis&apos;s data and rule
           evidence. Nothing is invented; every review item maps to a rule ID.{" "}
           {generatorInfo?.llm_configured ? (
@@ -149,70 +143,55 @@ function BriefBody({ brief }: { brief: Brief }) {
   const s = brief.sections;
   const model = brief.generator_metadata?.model;
   return (
-    <div className="mt-5 space-y-6 text-sm">
+    <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_15rem] print:block">
+      <dl className="grid h-fit grid-cols-2 gap-4 text-sm lg:sticky lg:top-20 lg:order-last lg:grid-cols-1 lg:border-l lg:pl-6">
+        <Detail label="Source file">{brief.source_name}</Detail>
+        <Detail label="Prepared">{formatDateTime(brief.generated_at)}</Detail>
+        <Detail label="Analysis">#{brief.analysis_id}, engine v{brief.engine_version}</Detail>
+        <Detail label="Written by">
+          {brief.generator === "llm-v1" ? `AI draft, validated${model ? ` (${model})` : ""}` : "Rules and templates, no AI"}
+        </Detail>
+      </dl>
+      <div className="max-w-3xl space-y-8 text-[15px] leading-relaxed">
       {brief.generator === FALLBACK_GENERATOR && (
-        <p className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+        <p className="rounded-md border border-line bg-sunken px-3 py-2 text-xs text-muted">
           Generated with rule-based fallback because the LLM draft was unavailable or failed
           validation.
         </p>
       )}
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600 sm:grid-cols-4">
-        <div>
-          <dt className="font-semibold text-slate-700">Analysis ID</dt>
-          <dd>{brief.analysis_id}</dd>
-        </div>
-        <div>
-          <dt className="font-semibold text-slate-700">Source file</dt>
-          <dd className="truncate">{brief.source_name}</dd>
-        </div>
-        <div>
-          <dt className="font-semibold text-slate-700">Generated</dt>
-          <dd>{new Date(brief.generated_at).toLocaleString()}</dd>
-        </div>
-        <div>
-          <dt className="font-semibold text-slate-700">Engine version</dt>
-          <dd className="truncate">
-            {brief.engine_version} ({brief.generator}
-            {brief.generator === "llm-v1" && model ? ` · ${model}` : ""})
-          </dd>
-        </div>
-      </dl>
 
       <Section title="Executive Summary">
         {s.executive_summary.map((p) => (
-          <p key={p} className="mb-2 text-slate-700">
+          <p key={p} className="mb-2 text-ink">
             {p}
           </p>
         ))}
       </Section>
 
       <Section title="Portfolio Snapshot">
-        <p className="text-slate-700">
+        <p className="text-ink">
           Total value {formatMoney(s.portfolio_snapshot.total_market_value)} · cost basis{" "}
           {formatMoney(s.portfolio_snapshot.total_cost_basis)} · unrealized G/L{" "}
           {formatMoney(s.portfolio_snapshot.total_unrealized_gain_loss)} ·{" "}
           {s.portfolio_snapshot.holdings_count} holdings · {s.portfolio_snapshot.risk_tolerance}{" "}
           profile, goal: {s.portfolio_snapshot.client_goal}. Full allocations and top holdings
-          appear in the dashboard above and in the exported brief.
+          are on the Portfolio tab and in the exported brief.
         </p>
       </Section>
 
       <Section title="Key Review Items">
         {s.key_review_items.length === 0 ? (
-          <p className="text-slate-500">No review thresholds were exceeded for this portfolio.</p>
+          <p className="text-muted">No review thresholds were exceeded for this portfolio.</p>
         ) : (
-          <ul className="space-y-3">
+          <ul className="space-y-5">
             {s.key_review_items.map((item, i) => (
-              <li
-                key={`${item.rule_id}-${i}`}
-                className={`border-l-4 pl-3 ${SEVERITY_BORDER[item.severity] ?? "border-l-slate-300"}`}
-              >
-                <span className={`font-semibold ${SEVERITY_TEXT[item.severity] ?? ""}`}>
-                  [{item.severity.toUpperCase()}]
-                </span>{" "}
-                <span className="font-medium">{item.title}</span>{" "}
-                <code className="rounded bg-slate-100 px-1 text-xs">{item.rule_id}</code>
-                <p className="mt-1 text-slate-600">{item.message}</p>
+              <li key={`${item.rule_id}-${i}`}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{item.title}</span>
+                  <SeverityPill severity={item.severity} />
+                  <code className="font-mono text-xs text-muted">{item.rule_id}</code>
+                </div>
+                <p className="mt-1 text-muted">{item.message}</p>
               </li>
             ))}
           </ul>
@@ -225,22 +204,23 @@ function BriefBody({ brief }: { brief: Brief }) {
 
       <Section title="Evidence Table">
         {s.evidence_table.length === 0 ? (
-          <p className="text-slate-500">No rules fired; there is no evidence to report.</p>
+          <p className="text-muted">No rules fired; there is no evidence to report.</p>
         ) : (
           <ul className="space-y-3">
             {s.evidence_table.map((row, i) => (
               <li key={`${row.rule_id}-${i}`} className="rounded-md border p-3">
-                <p className="text-xs text-slate-600">
-                  <code className="rounded bg-slate-100 px-1 font-mono">{row.rule_id}</code>{" "}
+                <p className="text-xs text-muted">
+                  <code className="rounded bg-sunken px-1 font-mono">{row.rule_id}</code>{" "}
                   · severity: {row.severity} · threshold: {row.threshold}
                 </p>
-                <ul className="mt-2 space-y-0.5 font-mono text-xs text-slate-500">
-                  {Object.entries(row.evidence).map(([k, v]) => (
-                    <li key={k}>
-                      {k}: {JSON.stringify(v)}
-                    </li>
+                <dl className="mt-2 grid gap-x-8 gap-y-1 text-sm sm:grid-cols-2">
+                  {describeEvidence(row.evidence).map((e) => (
+                    <div key={e.key} className="flex justify-between gap-4">
+                      <dt className="text-muted">{e.label}</dt>
+                      <dd className="text-right tabular-nums">{e.value}</dd>
+                    </div>
                   ))}
-                </ul>
+                </dl>
               </li>
             ))}
           </ul>
@@ -250,10 +230,20 @@ function BriefBody({ brief }: { brief: Brief }) {
       <BulletSection title="Data Assumptions" items={s.data_assumptions} />
 
       <Section title="Compliance Disclaimer">
-        <p className="rounded-md border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+        <p className="rounded-md border border-line bg-sunken p-3 text-xs text-muted">
           {s.compliance_disclaimer}
         </p>
       </Section>
+      </div>
+    </div>
+  );
+}
+
+function Detail({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-muted">{label}</dt>
+      <dd className="break-words">{children}</dd>
     </div>
   );
 }
@@ -261,7 +251,7 @@ function BriefBody({ brief }: { brief: Brief }) {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div>
-      <h3 className="mb-1 border-b border-slate-200 pb-1 font-semibold text-slate-800">{title}</h3>
+      <h3 className="mb-2 text-base font-semibold text-ink">{title}</h3>
       {children}
     </div>
   );
@@ -270,7 +260,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function BulletSection({ title, items }: { title: string; items: string[] }) {
   return (
     <Section title={title}>
-      <ul className="list-inside list-disc space-y-1 text-slate-700">
+      <ul className="list-outside list-disc space-y-1.5 pl-5 text-ink">
         {items.map((item) => (
           <li key={item}>{item}</li>
         ))}

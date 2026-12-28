@@ -1,10 +1,24 @@
 # AdvisorLens
 
-AdvisorLens is an AI-assisted **portfolio review support tool for financial advisors**.
-Upload (or pick) a **synthetic** portfolio CSV, run **deterministic analysis rules**, review
-a dashboard of summary metrics and advisor review items, browse saved analyses, and generate
-an advisor-presentable **Client Portfolio Review Brief** with Markdown, HTML, and
-print-ready PDF export. Every analysis is stored with an audit trail.
+AdvisorLens is a **portfolio review workspace for financial advisors**, with optional AI drafting.
+Upload (or pick) a **synthetic** portfolio CSV and AdvisorLens runs **deterministic review
+rules** against it. The advisor then works the review through: record decisions and follow-up
+dates per finding, compare the allocation with advisor-entered targets, attach household
+context, and produce a **meeting brief** and an **approved client report** (Markdown, HTML, PDF).
+Every analysis is stored with an audit trail.
+
+## The workspace
+
+| Where | What it does |
+|---|---|
+| **Overview** | Start a review (drag and drop, template, or sample), see follow-ups from every analysis by due date, and reopen recent work |
+| **Review** | All five checks with measured value against threshold, including those that passed; findings with evidence, status, note, follow-up date and revision history |
+| **Portfolio** | Asset, sector and account-type allocation; every holding, searchable and sortable, combined across accounts or not |
+| **Compare** | Current allocation against advisor-entered targets in percentage points and dollars, saved as immutable records ([details](docs/ALLOCATION-COMPARISON.md)) |
+| **Meeting brief / Client report** | Internal brief with exports; client report built from explicit selections and frozen on approval |
+
+The address bar records the open analysis and tab, so refresh, Back and shared links work.
+Drafts survive moving around the workspace, and leaving one asks first. Light and dark themes.
 
 > **Compliance posture**
 > - Synthetic sample data only — no real client data, no brokerage connections, no market data APIs.
@@ -22,10 +36,10 @@ print-ready PDF export. Every analysis is stored with an audit trail.
 | Frontend  | Next.js 16 (App Router) + Tailwind CSS 4 |
 | Backend   | FastAPI (Python 3.11)                     |
 | Analytics | Pandas                                    |
-| Storage   | SQLite (analyses + briefs + append-only audit log) |
+| Storage   | SQLite (analyses, reviews, comparisons, households, briefs, reports, append-only audit log) |
 | PDF export| Headless Chromium via Playwright (renders the same HTML template) |
 | LLM (optional) | OpenAI-compatible `/chat/completions` provider behind the `GENERATORS` registry |
-| Tests     | pytest (181 tests, including household/review workflows and PDF integration checks)                        |
+| Tests     | pytest (288 tests) plus a browser acceptance suite covering every workflow                        |
 
 shadcn/ui and integrations (FMP/Plaid/SnapTrade/Langfuse) are deliberately deferred. The
 brief generator is deterministic by default; an optional LLM generator (`llm-v1`) drafts
@@ -38,7 +52,12 @@ backend/
   app/
     ingestion.py    # CSV parsing + validation (schema, numerics, enums)
     analytics.py    # total value, asset/sector allocation, top holdings, unrealized G/L
-    rules.py        # deterministic review rules -> Flags with evidence + thresholds
+    rules.py        # deterministic review rules -> Flags with evidence, plus every check's outcome
+    reviews.py      # decisions, notes, follow-up dates, revision history, worklist
+    allocations.py  # current-versus-target comparison (exact Decimal arithmetic)
+    households.py   # versioned household profiles and cash flow
+    reports.py      # approved client reports with frozen exports
+    security.py     # shared-demo access control
     compliance.py   # banned-phrase guard applied to every generated flag and brief
     brief.py        # Client Portfolio Review Brief generators + Markdown/HTML rendering
     llm.py          # optional LLM config (env) + OpenAI-compatible/mock providers

@@ -224,6 +224,63 @@ ALL_RULES = [
     rule_taxable_unrealized_loss,
 ]
 
+
+def _largest(df: pd.DataFrame, column: str, total: float) -> tuple[str | None, float]:
+    """Largest non-cash group and its weight, using the same grouping as the rules."""
+    groups = df[df["asset_class"] != CASH_ASSET_CLASS].groupby(column, sort=False)["market_value"].sum()
+    if groups.empty:
+        return None, 0.0
+    return str(groups.idxmax()), float(groups.max()) / total
+
+
+def _weight_check(rule_id: str, name: str, subject: str | None, weight: float, limit: float) -> dict:
+    return {
+        "rule_id": rule_id,
+        "name": name,
+        "status": "exceeded" if weight > limit else "within",
+        "subject": subject,
+        "measured_pct": _pct(weight),
+        "threshold_pct": _pct(limit),
+    }
+
+
+def run_checks(portfolio: Portfolio) -> list[dict]:
+    """The outcome of every rule, including the ones that did not raise a finding.
+
+    A finding list alone cannot distinguish "checked and within the threshold" from
+    "never checked". Statuses: exceeded | within | not_applicable (weight rules), and
+    noted | clear for the taxable-loss observation, which has no percentage threshold.
+    """
+    df = portfolio.holdings
+    total = float(df["market_value"].sum())
+
+    def class_weight(asset_class: str) -> float:
+        return float(df.loc[df["asset_class"] == asset_class, "market_value"].sum()) / total
+
+    ticker, holding_weight = _largest(df, "ticker", total)
+    sector, sector_weight = _largest(df, "sector", total)
+    equity = _weight_check("risk_tolerance_mismatch", "Equity for a Conservative profile", "Equity",
+                           class_weight(EQUITY_ASSET_CLASS), CONSERVATIVE_EQUITY_MAX_WEIGHT)
+    if portfolio.risk_tolerance != "Conservative":
+        equity["status"] = "not_applicable"
+    losses = df[(~df["is_retirement_account"]) & (df["unrealized_gain_loss"] < 0)]
+    return [
+        _weight_check("concentration_single_holding", "Largest single holding", ticker,
+                      holding_weight, SINGLE_HOLDING_MAX_WEIGHT),
+        _weight_check("concentration_sector", "Largest sector", sector, sector_weight, SECTOR_MAX_WEIGHT),
+        _weight_check("cash_drag", "Cash allocation", "Cash", class_weight(CASH_ASSET_CLASS), CASH_DRAG_MIN_WEIGHT),
+        equity,
+        {
+            "rule_id": "tax_review_taxable_loss",
+            "name": "Unrealized losses in taxable accounts",
+            "status": "noted" if len(losses) else "clear",
+            "subject": None,
+            "count": int(len(losses)),
+            "amount": round(float(losses["unrealized_gain_loss"].sum()), 2) if len(losses) else 0.0,
+        },
+    ]
+
+
 _SEVERITY_ORDER = {"high": 0, "medium": 1, "info": 2}
 
 

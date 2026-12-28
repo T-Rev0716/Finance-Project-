@@ -17,7 +17,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import compliance, db, reviews
-from .brief import _HTML_STYLE, _esc, _money
+from .brief import _HTML_STYLE, _esc, _money, _when
 from .pdf_export import PdfRenderError, html_to_pdf_bytes
 
 Format = Literal["markdown", "html", "pdf"]
@@ -278,7 +278,7 @@ def _amount(value) -> str:
 def _stamp_text(stamp: dict) -> str:
     if stamp["kind"] == "draft":
         return "DRAFT PREVIEW — not approved. Approval saves exactly this content."
-    return (f"Approved client report #{stamp['report_id']} · approved {stamp['approved_at']} · "
+    return (f"Approved client report #{stamp['report_id']} · approved {_when(stamp['approved_at'])} · "
             f"content SHA-256 {stamp['content_sha256'][:16]}…")
 
 
@@ -294,7 +294,7 @@ def render_markdown(content: dict, stamp: dict) -> str:
               f"- Unrealized gain/loss: {_money(p['total_unrealized_gain_loss'])}",
               f"- Holdings: {p['holdings_count']}",
               f"- Stated risk tolerance: {p['risk_tolerance']} · Goal: {p['client_goal']}",
-              f"- Analysis #{p['analysis_id']}, engine v{p['engine_version']}, analyzed {p['analyzed_at']}",
+              f"- Analysis #{p['analysis_id']}, engine v{p['engine_version']}, analyzed {_when(p['analyzed_at'])}",
               "", "| Asset class | Value | Weight |", "|---|---|---|"]
     lines += [f"| {a['name']} | {_money(a['market_value'])} | {a['weight_pct']}% |" for a in p["asset_allocation"]]
     lines += ["", "## Review items", ""]
@@ -343,9 +343,9 @@ def render_html(content: dict, stamp: dict) -> str:
             f"<li>Unrealized gain/loss: {_money(p['total_unrealized_gain_loss'])}</li>",
             f"<li>Holdings: {p['holdings_count']}</li>",
             f"<li>Stated risk tolerance: {_esc(p['risk_tolerance'])} · Goal: {_esc(p['client_goal'])}</li>",
-            f"<li>Analysis #{p['analysis_id']}, engine v{_esc(p['engine_version'])}, analyzed {_esc(p['analyzed_at'])}</li></ul>",
-            "<table><thead><tr><th>Asset class</th><th>Value</th><th>Weight</th></tr></thead><tbody>",
-            *[f"<tr><td>{_esc(a['name'])}</td><td>{_money(a['market_value'])}</td><td>{a['weight_pct']}%</td></tr>"
+            f"<li>Analysis #{p['analysis_id']}, engine v{_esc(p['engine_version'])}, analyzed {_esc(_when(p['analyzed_at']))}</li></ul>",
+            "<table class='short'><thead><tr><th>Asset class</th><th class='num'>Value</th><th class='num'>Weight</th></tr></thead><tbody>",
+            *[f"<tr><td>{_esc(a['name'])}</td><td class='num'>{_money(a['market_value'])}</td><td class='num'>{a['weight_pct']}%</td></tr>"
               for a in p["asset_allocation"]],
             "</tbody></table><h2>Review items</h2>"]
     if content["review_items"]:

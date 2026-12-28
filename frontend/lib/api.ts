@@ -9,7 +9,7 @@ function redirectToSignIn(): void {
   if (typeof window === "undefined" || window.location.pathname === "/login") return;
   // Full navigation so the server re-checks access and in-memory data is discarded.
   // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-  window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname)}`);
+  window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
 }
 
 function getCsrfToken(): Promise<string> {
@@ -63,6 +63,29 @@ export interface TopHolding {
   unrealized_gain_loss: number;
 }
 
+export interface Holding extends TopHolding {
+  sector: string;
+  account_type: string;
+  cost_basis: number;
+}
+
+export type RuleCheck =
+  | {
+      rule_id: string;
+      name: string;
+      status: "exceeded" | "within" | "not_applicable";
+      subject: string | null;
+      measured_pct: number;
+      threshold_pct: number;
+    }
+  | { rule_id: string; name: string; status: "noted" | "clear"; subject: null; count: number; amount: number };
+
+export interface AuditEvent {
+  event: string;
+  detail: Record<string, unknown>;
+  created_at: string;
+}
+
 export interface PortfolioSummary {
   total_market_value: number;
   total_cost_basis: number;
@@ -73,6 +96,9 @@ export interface PortfolioSummary {
   sector_allocation: AllocationItem[];
   account_type_allocation: AllocationItem[];
   top_holdings: TopHolding[];
+  holdings: Holding[];
+  /** Absent on analyses saved before engine 0.2.0. */
+  rule_checks?: RuleCheck[];
 }
 
 export interface Flag {
@@ -94,6 +120,8 @@ export interface AnalysisResult {
   flags: Flag[];
   warnings: string[];
   disclaimer: string;
+  created_at: string;
+  audit_log: AuditEvent[];
 }
 
 export interface SavedAnalysis {
@@ -107,6 +135,9 @@ export interface SavedAnalysis {
   total_market_value: number;
   flag_count: number;
   has_brief: boolean;
+  resolved_count: number;
+  in_progress_count: number;
+  household_name: string | null;
 }
 
 export interface BriefSections {
@@ -173,14 +204,15 @@ export async function fetchSamples(): Promise<string[]> {
   return body.samples;
 }
 
-export async function analyzeSample(name: string): Promise<AnalysisResult> {
+/** Returns the new analysis ID; the workspace then loads the stored record like any other. */
+export async function analyzeSample(name: string): Promise<number> {
   const res = await apiFetch(`/analyze/sample/${encodeURIComponent(name)}`, {
     method: "POST",
   });
   return handleAnalysisResponse(res);
 }
 
-export async function analyzeUpload(file: File): Promise<AnalysisResult> {
+export async function analyzeUpload(file: File): Promise<number> {
   const form = new FormData();
   form.append("file", file);
   const res = await apiFetch("/analyze/upload", { method: "POST", body: form });
@@ -188,14 +220,15 @@ export async function analyzeUpload(file: File): Promise<AnalysisResult> {
 }
 
 export async function listAnalyses(): Promise<SavedAnalysis[]> {
-  const res = await apiFetch("/analyses");
+  const res = await apiFetch("/analyses?limit=100");
   if (!res.ok) throw new Error(`Failed to load saved analyses (${res.status})`);
   return (await res.json()).analyses;
 }
 
 export async function getAnalysis(id: number): Promise<AnalysisResult> {
   const res = await apiFetch(`/analyses/${id}`);
-  if (!res.ok) throw new Error(`Failed to load analysis ${id} (${res.status})`);
+  if (res.status === 404) throw new Error(`Analysis #${id} was not found. It may belong to a different database.`);
+  if (!res.ok) throw new Error(`Analysis #${id} could not be loaded (error ${res.status}). Try again.`);
   const stored = await res.json();
   // Adapt the stored record to the analyze-response shape used by the dashboard.
   return {
@@ -211,6 +244,8 @@ export async function getAnalysis(id: number): Promise<AnalysisResult> {
     flags: stored.flags,
     warnings: stored.warnings,
     disclaimer: FALLBACK_DISCLAIMER,
+    created_at: stored.created_at,
+    audit_log: stored.audit_log,
   };
 }
 
@@ -242,24 +277,24 @@ export function briefExportUrl(analysisId: number, format: "markdown" | "html" |
   return `${API_BASE}/analyses/${analysisId}/brief/${format}`;
 }
 
-async function handleAnalysisResponse(res: Response): Promise<AnalysisResult> {
-  const body = await res.json();
-  if (!res.ok) {
-    const detail = body?.detail;
-    const errors: string[] = Array.isArray(detail?.errors)
-      ? detail.errors
-      : [typeof detail === "string" ? detail : "Analysis failed."];
-    throw new Error(errors.join(" "));
+/** A rejected file, with one message per problem so each row can be fixed. */
+export class ImportError extends Error {
+  constructor(public problems: string[]) {
+    super(problems.join(" "));
   }
-  return body as AnalysisResult;
 }
 
-export function formatMoney(value: number): string {
-  return value.toLocaleString("en-US", {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0,
-  });
+async function handleAnalysisResponse(res: Response): Promise<number> {
+  const body = await res.json().catch(() => null);
+  if (!res.ok) {
+    const detail = body?.detail;
+    throw new ImportError(
+      Array.isArray(detail?.errors)
+        ? detail.errors
+        : [typeof detail === "string" ? detail : "The portfolio could not be analyzed. Try again."],
+    );
+  }
+  return body.analysis_id;
 }
 
 export type ReviewStatus = "open" | "discussed" | "follow_up" | "resolved";
@@ -269,6 +304,7 @@ export interface ReviewEvent {
   note: string;
   version: number;
   created_at: string;
+  due_date: string | null;
 }
 export interface FindingReview {
   finding_id: string;
@@ -277,6 +313,7 @@ export interface FindingReview {
   note: string;
   version: number;
   updated_at: string | null;
+  due_date: string | null;
   history: ReviewEvent[];
 }
 export async function getReviews(analysisId: number): Promise<FindingReview[]> {
@@ -288,7 +325,7 @@ export class ReviewSaveError extends Error {
   constructor(message: string, public statusCode: number) { super(message); }
 }
 export async function saveReview(analysisId: number, findingId: string, update: {
-  status: ReviewStatus; note: string; expected_version: number;
+  status: ReviewStatus; note: string; expected_version: number; due_date: string | null;
 }): Promise<Omit<FindingReview, "flag" | "history">> {
   const response = await apiFetch(`/analyses/${analysisId}/reviews/${findingId}`, {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(update),
@@ -299,4 +336,22 @@ export async function saveReview(analysisId: number, findingId: string, update: 
     throw new ReviewSaveError(detail, response.status);
   }
   return response.json();
+}
+
+export interface WorklistItem {
+  analysis_id: number;
+  finding_id: string;
+  title: string;
+  severity: Flag["severity"];
+  status: "follow_up" | "discussed";
+  note: string;
+  due_date: string | null;
+  updated_at: string;
+  source_name: string;
+  household_name: string | null;
+}
+export async function getWorklist(): Promise<WorklistItem[]> {
+  const response = await apiFetch("/worklist");
+  if (!response.ok) throw new Error("Follow-ups could not be loaded. Try again.");
+  return (await response.json()).items;
 }

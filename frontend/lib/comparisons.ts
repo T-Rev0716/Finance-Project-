@@ -1,0 +1,102 @@
+import { apiFetch } from "./api";
+
+export interface TargetRow {
+  asset_class: string;
+  target_pct: string;
+}
+export interface ComparisonInput {
+  scope: string;
+  targets: TargetRow[];
+}
+export interface ComparisonResult {
+  scope: string;
+  scope_value: string;
+  holdings_in_scope: number;
+  rows: {
+    asset_class: string;
+    held: boolean;
+    current_value: string;
+    current_pct: string;
+    target_pct: string;
+    target_value: string;
+    difference_pp: string;
+    difference_value: string;
+  }[];
+  reallocated_value: string;
+  reallocated_pct: string;
+  thresholds: {
+    rule_id: string;
+    label: string;
+    threshold_pct: string;
+    current_pct: string;
+    target_pct: string;
+    current_exceeds: boolean;
+    target_exceeds: boolean;
+  }[];
+  statement: string;
+}
+export interface SavedComparison {
+  id: number;
+  name: string;
+  created_at: string;
+  input: ComparisonInput & { name: string; rationale: string; constraints: string };
+  result: ComparisonResult;
+}
+
+async function request<T>(path: string, body?: unknown): Promise<T> {
+  const response = await apiFetch(path, body === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = data?.detail;
+    throw new Error(
+      typeof detail === "string"
+        ? detail
+        : Array.isArray(detail)
+          ? detail.map((d: { msg: string }) => d.msg.replace(/^Value error, /, "")).join(" ")
+          : "The comparison could not be completed. Try again.",
+    );
+  }
+  return data as T;
+}
+
+export const previewComparison = (analysisId: number, input: ComparisonInput) =>
+  request<ComparisonResult>(`/analyses/${analysisId}/comparisons/preview`, input);
+
+export const saveComparison = (analysisId: number, input: SavedComparison["input"]) =>
+  request<SavedComparison>(`/analyses/${analysisId}/comparisons`, input);
+
+export const listComparisons = async (analysisId: number) =>
+  (await request<{ comparisons: SavedComparison[] }>(`/analyses/${analysisId}/comparisons`)).comparisons;
+
+/** Percent text to whole hundredths ("12.5" -> 1250), or null if it is not a valid target. */
+export function toHundredths(text: string): number | null {
+  const match = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(text.trim());
+  if (!match) return null;
+  const value = Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+  return value <= 10000 ? value : null;
+}
+
+export function fromHundredths(value: number): string {
+  return (value / 100).toFixed(2).replace(/\.?0+$/, "");
+}
+
+/** Current weights as targets adding up to exactly 100.00 (largest remainder). */
+export function currentAsTargets(values: { asset_class: string; value: number }[]): TargetRow[] {
+  const total = values.reduce((sum, v) => sum + v.value, 0);
+  if (total <= 0) return values.map((v) => ({ asset_class: v.asset_class, target_pct: "0" }));
+  const shares = values.map((v, index) => {
+    const exact = (v.value / total) * 10000;
+    return { index, floor: Math.floor(exact), remainder: exact - Math.floor(exact) };
+  });
+  let left = 10000 - shares.reduce((sum, s) => sum + s.floor, 0);
+  for (const share of [...shares].sort((a, b) => b.remainder - a.remainder)) {
+    if (left <= 0) break;
+    share.floor += 1;
+    left -= 1;
+  }
+  return shares.map((s) => ({ asset_class: values[s.index].asset_class, target_pct: fromHundredths(s.floor) }));
+}

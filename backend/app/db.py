@@ -58,6 +58,23 @@ CREATE TABLE IF NOT EXISTS review_events (
     created_at TEXT NOT NULL,
     UNIQUE (analysis_id, finding_id, version)
 );
+CREATE TABLE IF NOT EXISTS review_due_dates (
+    analysis_id INTEGER NOT NULL,
+    finding_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    due_date TEXT NOT NULL,
+    PRIMARY KEY (analysis_id, finding_id, version),
+    FOREIGN KEY (analysis_id, finding_id, version) REFERENCES review_events(analysis_id, finding_id, version)
+);
+CREATE TABLE IF NOT EXISTS allocation_comparisons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    analysis_id INTEGER NOT NULL REFERENCES analyses(id),
+    name TEXT NOT NULL,
+    input_json TEXT NOT NULL,
+    result_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS allocation_comparisons_by_analysis ON allocation_comparisons (analysis_id);
 CREATE TABLE IF NOT EXISTS households (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     version INTEGER NOT NULL,
@@ -122,6 +139,10 @@ CREATE TABLE IF NOT EXISTS session_epoch (
     reason TEXT NOT NULL,
     set_at REAL NOT NULL
 );
+CREATE TRIGGER IF NOT EXISTS allocation_comparisons_no_update BEFORE UPDATE ON allocation_comparisons
+BEGIN SELECT RAISE(ABORT, 'Saved comparisons are immutable.'); END;
+CREATE TRIGGER IF NOT EXISTS allocation_comparisons_no_delete BEFORE DELETE ON allocation_comparisons
+BEGIN SELECT RAISE(ABORT, 'Saved comparisons are immutable.'); END;
 CREATE TRIGGER IF NOT EXISTS approved_reports_no_update BEFORE UPDATE ON approved_reports
 BEGIN SELECT RAISE(ABORT, 'Approved reports are immutable.'); END;
 CREATE TRIGGER IF NOT EXISTS approved_reports_no_delete BEFORE DELETE ON approved_reports
@@ -272,7 +293,14 @@ def list_analyses(db_path: Path | str, limit: int = 20) -> list[dict]:
             """
             SELECT a.id, a.created_at, a.source_name, a.file_sha256, a.engine_version,
                    a.risk_tolerance, a.client_goal, a.total_market_value, a.flag_count,
-                   EXISTS(SELECT 1 FROM briefs b WHERE b.analysis_id = a.id) AS has_brief
+                   EXISTS(SELECT 1 FROM briefs b WHERE b.analysis_id = a.id) AS has_brief,
+                   (SELECT COUNT(*) FROM finding_reviews r
+                     WHERE r.analysis_id = a.id AND r.status = 'resolved') AS resolved_count,
+                   (SELECT COUNT(*) FROM finding_reviews r
+                     WHERE r.analysis_id = a.id AND r.status IN ('discussed', 'follow_up')) AS in_progress_count,
+                   (SELECT json_extract(v.profile_json, '$.name') FROM analysis_households h
+                     JOIN household_versions v ON v.household_id = h.household_id AND v.version = h.version
+                     WHERE h.analysis_id = a.id) AS household_name
             FROM analyses a ORDER BY a.id DESC LIMIT ?
             """,
             (limit,),

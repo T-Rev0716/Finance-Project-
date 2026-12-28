@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
-from . import ENGINE_VERSION, db, reviews, households, reports, security
+from . import ENGINE_VERSION, allocations, db, reviews, households, reports, security
 from .brief import GENERATORS, brief_to_html, brief_to_markdown, generate_brief, resolve_generator
 from .ingestion import IngestionError
 from .llm import LLMConfig
@@ -77,13 +77,13 @@ def analyze_sample(name: str) -> dict:
 async def analyze_upload(file: UploadFile) -> dict:
     data = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File too large for Phase 1 (limit 1 MB).")
+        raise HTTPException(status_code=413, detail="File too large (limit 1 MB).")
     return _analyze(data, source_name=file.filename or "uploaded.csv")
 
 
 @app.get("/analyses")
 def list_analyses(limit: int = 20) -> dict:
-    return {"analyses": db.list_analyses(DB_PATH, limit=min(limit, 100))}
+    return {"analyses": db.list_analyses(DB_PATH, limit=max(1, min(limit, 100)))}
 
 
 @app.get("/analyses/{analysis_id}")
@@ -195,6 +195,12 @@ def save_finding_review(analysis_id: int, finding_id: str, update: reviews.Revie
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@app.get("/worklist")
+def get_worklist() -> dict:
+    return reviews.worklist(DB_PATH)
+
+
+app.include_router(allocations.router(lambda: DB_PATH))
 app.include_router(households.router(lambda: DB_PATH))
 app.include_router(reports.router(lambda: DB_PATH))
 app.include_router(security.router(lambda: DB_PATH))

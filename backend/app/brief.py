@@ -51,7 +51,18 @@ SECTION_TITLES = {
 
 
 def _money(value: float) -> str:
-    return f"${value:,.2f}"
+    # Sign before the currency symbol; a value that rounds to zero is never "-$0.00".
+    amount = round(float(value), 2)
+    return f"-${-amount:,.2f}" if amount < 0 else f"${abs(amount):,.2f}"
+
+
+def _when(iso: str) -> str:
+    """Readable UTC timestamp for documents; the stored record keeps full precision."""
+    try:
+        moment = datetime.fromisoformat(iso).astimezone(timezone.utc)
+    except ValueError:
+        return iso
+    return f"{moment:%B} {moment.day}, {moment:%Y at %H:%M} UTC"
 
 
 def _talking_point(flag: dict) -> str:
@@ -103,7 +114,7 @@ _DISCUSSION_QUESTIONS = {
 }
 
 _FOLLOW_UPS = {
-    "concentration_single_holding": "Schedule a position-sizing review for the concentrated holding(s).",
+    "concentration_single_holding": "Schedule a position-sizing review for each concentrated holding.",
     "concentration_sector": "Prepare a sector diversification comparison for the next meeting.",
     "cash_drag": "Confirm the client's target cash reserve and timeline.",
     "risk_tolerance_mismatch": "Revisit and re-document the client's risk tolerance questionnaire.",
@@ -124,8 +135,9 @@ def _deterministic_brief(analysis: dict) -> dict:
     for flag in flags:
         by_severity[flag["severity"]] = by_severity.get(flag["severity"], 0) + 1
     severity_text = ", ".join(
-        f"{count} {_SEVERITY_LABEL[sev]}" for sev, count in sorted(by_severity.items(), key=lambda x: x[0])
+        f"{by_severity[sev]} {label}" for sev, label in _SEVERITY_LABEL.items() if sev in by_severity
     )
+    items = "review item" if len(flags) == 1 else "review items"
 
     gain = summary["total_unrealized_gain_loss"]
     executive_summary = [
@@ -141,7 +153,7 @@ def _deterministic_brief(analysis: dict) -> dict:
             f"goal is {analysis['client_goal']}."
         ),
         (
-            f"Deterministic review rules identified {len(flags)} review item(s) ({severity_text}). "
+            f"Deterministic review rules identified {len(flags)} {items} ({severity_text}). "
             "Each item maps to a rule ID and evidence in the Evidence Table."
             if flags
             else "No deterministic review thresholds were exceeded for this portfolio."
@@ -198,7 +210,7 @@ def _deterministic_brief(analysis: dict) -> dict:
     data_assumptions = [
         "Synthetic sample data only; no real client data, brokerage connections, or market data feeds.",
         f"All figures come solely from the uploaded file (SHA-256 {analysis['file_sha256']}).",
-        f"Analysis was computed at {analysis['created_at']} with engine v{analysis['engine_version']}.",
+        f"Analysis was computed on {_when(analysis['created_at'])} with engine v{analysis['engine_version']}.",
         "Percentages are computed against total portfolio market value as reported in the file.",
         "Review thresholds: single holding > 20%, sector > 35%, cash > 10%, "
         "Conservative profile equity > 60%, unrealized loss in a taxable account.",
@@ -335,7 +347,7 @@ def _meta_model_line(brief: dict) -> str | None:
 
 
 def _evidence_lines(evidence: dict) -> list[str]:
-    return [f"{k}: {v}" for k, v in evidence.items()]
+    return [f"{k}: {', '.join(map(str, v)) if isinstance(v, list) else v}" for k, v in evidence.items()]
 
 
 def brief_to_markdown(brief: dict) -> str:
@@ -348,7 +360,7 @@ def brief_to_markdown(brief: dict) -> str:
         "|---|---|",
         f"| **Analysis ID** | {brief['analysis_id']} |",
         f"| **Source file** | {brief['source_name']} |",
-        f"| **Generated** | {brief['generated_at']} |",
+        f"| **Generated** | {_when(brief['generated_at'])} |",
         f"| **Engine version** | {brief['engine_version']} |",
         f"| **Generator** | {brief['generator']} |",
         *(
@@ -455,49 +467,54 @@ def brief_to_markdown(brief: dict) -> str:
 
 _HTML_STYLE = """
   :root { color-scheme: light; }
-  body { font-family: Georgia, 'Times New Roman', serif; color: #1a202c;
-         max-width: 820px; margin: 2.5rem auto; padding: 0 2rem 3rem; line-height: 1.65; }
-  h1 { font-size: 1.7rem; margin-bottom: .3rem; }
-  .report-meta { border: 1px solid #cbd5e0; border-radius: 6px; background: #f7fafc;
-                 padding: .9rem 1.1rem; margin: 1rem 0 2.2rem; font-size: .82rem;
-                 color: #4a5568; display: grid; grid-template-columns: auto 1fr;
-                 column-gap: .8rem; row-gap: .3rem; }
-  .report-meta dt { font-weight: 600; color: #2d3748; }
+  body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 15px; color: #1e293b;
+         max-width: 820px; margin: 2.5rem auto; padding: 0 2rem 3rem; line-height: 1.55; }
+  h1 { font-size: 1.9rem; line-height: 1.15; letter-spacing: -.02em; color: #0f172a; margin: 0 0 .3rem; }
+  .report-meta { border-top: 3px solid #115e59; border-bottom: 1px solid #cbd5e1;
+                 padding: .8rem 0; margin: 1rem 0 1.8rem; font-size: .8rem;
+                 color: #475569; display: grid; grid-template-columns: auto 1fr;
+                 column-gap: 1.2rem; row-gap: .2rem; }
+  .report-meta dt { font-weight: 600; color: #0f172a; }
   .report-meta dd { margin: 0; }
-  h2 { font-size: 1.2rem; margin-top: 2.6rem; margin-bottom: 1rem; color: #1a202c;
-       border-bottom: 2px solid #2d3748; padding-bottom: .35rem; }
-  h3 { font-size: 1.02rem; margin-top: 1.5rem; margin-bottom: .5rem; }
-  p { margin: .6rem 0; }
-  ul { margin: .5rem 0; padding-left: 1.4rem; }
-  li { margin: .3rem 0; }
-  table { border-collapse: collapse; width: 100%; margin: .8rem 0 1.4rem; font-size: .85rem; }
-  th, td { border: 1px solid #d0d7de; padding: .5rem .6rem; text-align: left;
+  h2 { font-size: 1.15rem; margin-top: 2rem; margin-bottom: .7rem; color: #0f172a;
+       border-bottom: 1px solid #cbd5e1; padding-bottom: .3rem; }
+  h3 { font-size: .98rem; color: #0f172a; margin-top: 1.2rem; margin-bottom: .4rem; }
+  p { margin: .5rem 0; }
+  ul { margin: .5rem 0; padding-left: 1.2rem; }
+  li { margin: .25rem 0; }
+  table { border-collapse: collapse; width: 100%; margin: .5rem 0 1.2rem; font-size: .85rem; }
+  th, td { border-bottom: 1px solid #e2e8f0; padding: .4rem .5rem; text-align: left;
            vertical-align: top; }
-  th { background: #f0f2f5; font-weight: 600; }
-  tr:nth-child(even) td { background: #fafbfc; }
-  .evidence-item { border: 1px solid #d0d7de; border-radius: 6px; padding: .7rem .9rem;
-                    margin: 0 0 .9rem; }
-  .evidence-item h4 { margin: 0 0 .3rem; font-size: .88rem; }
-  .evidence-item ul { margin: .4rem 0 0; font-family: ui-monospace, Menlo, monospace;
-                       font-size: .78rem; color: #4a5568; }
-  .review-item { border-left: 3px solid #cbd5e0; padding: .2rem 0 .2rem 1rem; margin: 1.2rem 0; }
+  th { border-bottom: 1px solid #94a3b8; color: #475569; font-weight: 600; }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bar { width: 38%; vertical-align: middle; }
+  .bar span { display: block; height: 8px; border-radius: 0 3px 3px 0; background: #0f766e; }
+  .evidence-item { border: 1px solid #e2e8f0; border-radius: 6px; padding: .6rem .8rem;
+                    margin: 0 0 .7rem; }
+  .evidence-item h4 { margin: 0 0 .3rem; font-size: .84rem; }
+  .evidence-item ul { margin: .3rem 0 0; font-family: ui-monospace, Menlo, monospace;
+                       font-size: .76rem; color: #475569; columns: 2; }
+  .evidence-item li { margin: .1rem 0; break-inside: avoid; }
+  .review-item { border-left: 3px solid #cbd5e1; padding: 0 0 0 .9rem; margin: 1rem 0; }
+  .review-item h3 { margin-top: 0; }
   .review-item.sev-high { border-left-color: #9b2c2c; }
   .review-item.sev-medium { border-left-color: #975a16; }
   .review-item.sev-info { border-left-color: #2b6cb0; }
   .severity-label-high { color: #9b2c2c; font-weight: bold; }
   .severity-label-medium { color: #975a16; font-weight: bold; }
   .severity-label-info { color: #2b6cb0; font-weight: bold; }
-  .disclaimer { border: 1px solid #cbd5e0; background: #f7fafc; border-radius: 6px;
-                padding: 1rem 1.1rem; font-size: .85rem; margin-top: 1rem; }
-  code { background: #edf2f7; padding: .1rem .3rem; border-radius: 3px; font-size: .85em; }
+  .disclaimer { border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 6px;
+                padding: .8rem 1rem; font-size: .82rem; margin-top: .8rem; }
+  code { background: #f1f5f9; padding: .1rem .3rem; border-radius: 3px; font-size: .82em; font-weight: 400; }
   @media print {
-    body { margin: 0; max-width: none; padding: 0 .3in; }
+    body { font-size: 13px; margin: 0; max-width: none; padding: 0; }
     @page { margin: 0.6in; }
-    h2 { page-break-after: avoid; }
+    h2, h3 { page-break-after: avoid; }
     h3, .evidence-item, .review-item, tr, .report-meta, .disclaimer {
       page-break-inside: avoid;
     }
     table { page-break-inside: auto; }
+    table.short { page-break-inside: avoid; }
     thead { display: table-header-group; }
     a { color: inherit; text-decoration: none; }
   }
@@ -516,13 +533,14 @@ def _esc(text) -> str:
 
 def _html_alloc_table(rows: list[dict], label: str) -> str:
     body = "".join(
-        f"<tr><td>{_esc(r['name'])}</td><td>{_money(r['market_value'])}</td>"
-        f"<td>{r['weight_pct']}%</td></tr>"
+        f"<tr><td>{_esc(r['name'])}</td><td class='num'>{_money(r['market_value'])}</td>"
+        f"<td class='num'>{r['weight_pct']}%</td>"
+        f"<td class='bar'><span style='width:{max(0.5, min(float(r['weight_pct']), 100)):.2f}%'></span></td></tr>"
         for r in rows
     )
     return (
-        f"<h3>{_esc(label)}</h3><table>"
-        "<thead><tr><th>Name</th><th>Value</th><th>Weight</th></tr></thead>"
+        f"<h3>{_esc(label)}</h3><table class='short'>"
+        "<thead><tr><th>Name</th><th class='num'>Value</th><th class='num'>Weight</th><th></th></tr></thead>"
         f"<tbody>{body}</tbody></table>"
     )
 
@@ -539,7 +557,7 @@ def brief_to_html(brief: dict) -> str:
         "<dl class='report-meta'>",
         f"<dt>Analysis ID</dt><dd>{brief['analysis_id']}</dd>",
         f"<dt>Source file</dt><dd>{_esc(brief['source_name'])}</dd>",
-        f"<dt>Generated</dt><dd>{_esc(brief['generated_at'])}</dd>",
+        f"<dt>Generated</dt><dd>{_esc(_when(brief['generated_at']))}</dd>",
         f"<dt>Engine version</dt><dd>{_esc(brief['engine_version'])}</dd>",
         f"<dt>Generator</dt><dd>{_esc(brief['generator'])}</dd>",
         *(
@@ -560,13 +578,13 @@ def brief_to_html(brief: dict) -> str:
         "</ul>",
         _html_alloc_table(snap["asset_allocation"], "Asset allocation"),
         _html_alloc_table(snap["sector_allocation"], "Sector allocation"),
-        "<h3>Top holdings</h3><table>"
-        "<thead><tr><th>Ticker</th><th>Name</th><th>Value</th>"
-        "<th>Weight</th><th>Unrealized G/L</th></tr></thead><tbody>",
+        "<h3>Top holdings</h3><table class='short'>"
+        "<thead><tr><th>Ticker</th><th>Name</th><th class='num'>Value</th>"
+        "<th class='num'>Weight</th><th class='num'>Unrealized G/L</th></tr></thead><tbody>",
         *[
             f"<tr><td>{_esc(h['ticker'])}</td><td>{_esc(h['security_name'])}</td>"
-            f"<td>{_money(h['market_value'])}</td><td>{h['weight_pct']}%</td>"
-            f"<td>{_money(h['unrealized_gain_loss'])}</td></tr>"
+            f"<td class='num'>{_money(h['market_value'])}</td><td class='num'>{h['weight_pct']}%</td>"
+            f"<td class='num'>{_money(h['unrealized_gain_loss'])}</td></tr>"
             for h in snap["top_holdings"]
         ],
         "</tbody></table>",

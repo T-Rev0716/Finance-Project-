@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { ReviewStatus, getBrief } from "@/lib/api";
+import { getBrief } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
 import {
   ApprovedReport,
   DraftDefaults,
@@ -15,23 +16,18 @@ import {
   previewReport,
   reportFileUrl,
 } from "@/lib/reports";
+import { useUnsaved } from "@/lib/unsaved";
 
-const STATUS_LABELS: Record<ReviewStatus, string> = {
-  open: "Open",
-  discussed: "Discussed",
-  follow_up: "Follow-up",
-  resolved: "Resolved",
-};
+import { STATUS_LABELS } from "./ui";
+
 const FORMATS: { format: ReportFormat; label: string }[] = [
   { format: "markdown", label: "Markdown" },
   { format: "html", label: "HTML" },
   { format: "pdf", label: "PDF" },
 ];
-const BUTTON =
-  "rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700";
-const PRIMARY = `${BUTTON} bg-slate-900 text-white hover:bg-slate-700`;
-const SECONDARY = `${BUTTON} border border-slate-300 bg-white hover:bg-slate-100`;
-const TEXTAREA = "mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm";
+const PRIMARY = "btn-primary";
+const SECONDARY = "btn-secondary";
+const TEXTAREA = "field mt-1";
 
 interface HouseholdChoice {
   enabled: boolean;
@@ -63,6 +59,8 @@ export default function ClientReportBuilder({
   // Bumped on every draft or source change; a preview response is only accepted for the
   // revision it was requested for, so a slow response can't revive an outdated draft.
   const draftRevision = useRef(0);
+  const [edited, setEdited] = useState(false);
+  useUnsaved(`report-${analysisId}`, "client report draft", edited);
 
   useEffect(() => {
     let active = true;
@@ -84,6 +82,7 @@ export default function ClientReportBuilder({
     return (value: T) => {
       draftRevision.current += 1;
       setter(value);
+      setEdited(true);
       setPreview(null);
       setMessage("");
     };
@@ -184,6 +183,7 @@ export default function ClientReportBuilder({
     try {
       const report = await approveReport(analysisId, preview.draft, preview.sha);
       setReports((current) => [report, ...current]);
+      setEdited(false);
       setPreview(null);
       setMessage(`Approved report #${report.id} saved. Its downloads will not change.`);
     } catch (e) {
@@ -203,9 +203,9 @@ export default function ClientReportBuilder({
   }, [sourcesToken]);
 
   return (
-    <section className="rounded-lg border bg-white p-5" aria-label="Client report">
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Client report</h2>
-      <p className="mt-2 max-w-3xl text-sm text-slate-600">
+    <section className="panel" aria-label="Client report">
+      <h2 className="panel-title">Client report</h2>
+      <p className="mt-2 max-w-3xl text-sm text-muted">
         Choose what the client sees. Internal advisor notes and household details stay out unless you select
         them. Approval saves exactly the previewed report, and an approved report cannot be edited afterwards.
       </p>
@@ -235,14 +235,14 @@ export default function ClientReportBuilder({
           <fieldset>
             <legend className="text-sm font-medium">Follow-ups to include</legend>
             {defaults.reviews.length === 0 && (
-              <p className="mt-2 text-sm text-slate-500">No review items for this analysis.</p>
+              <p className="mt-2 text-sm text-muted">No review items for this analysis.</p>
             )}
             <ul className="mt-2 space-y-3">
               {defaults.reviews.map((review) => {
                 const selected = review.finding_id in followUps;
                 const textId = `report-followup-${review.finding_id}`;
                 return (
-                  <li key={review.finding_id} className="rounded-md border border-slate-200 p-3">
+                  <li key={review.finding_id} className="rounded-md border border-line p-3">
                     <label className="flex items-start gap-2 text-sm">
                       <input
                         type="checkbox"
@@ -256,7 +256,7 @@ export default function ClientReportBuilder({
                         }}
                       />
                       <span>
-                        {review.title} <span className="text-slate-500">· {STATUS_LABELS[review.status]}</span>
+                        {review.title} <span className="text-muted">· {STATUS_LABELS[review.status]}</span>
                       </span>
                     </label>
                     {selected && (
@@ -273,7 +273,7 @@ export default function ClientReportBuilder({
                           onChange={(e) => editFollowUps({ ...followUps, [review.finding_id]: e.target.value })}
                         />
                         {review.internal_note && (
-                          <div className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-600">
+                          <div className="mt-2 rounded bg-sunken p-2 text-xs text-muted">
                             <p>
                               Internal note (not included): <span className="whitespace-pre-wrap">{review.internal_note}</span>
                             </p>
@@ -297,7 +297,7 @@ export default function ClientReportBuilder({
           <fieldset>
             <legend className="text-sm font-medium">Household context</legend>
             {!defaults.household && (
-              <p className="mt-2 text-sm text-slate-500">
+              <p className="mt-2 text-sm text-muted">
                 No household snapshot is attached to this analysis, so none can be included.
               </p>
             )}
@@ -344,14 +344,14 @@ export default function ClientReportBuilder({
               Refresh sources
             </button>
             {incomplete && (
-              <span className="text-xs text-slate-500">Add a summary and client-facing text for each selected follow-up.</span>
+              <span className="text-xs text-muted">Add a summary and client-facing text for each selected follow-up.</span>
             )}
           </div>
         </fieldset>
       )}
 
       {error && (
-        <div role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+        <div role="alert" className="mt-4 rounded-md border border-transparent bg-high-soft p-3 text-sm text-high">
           {error}
           {stale && (
             <button className={`${SECONDARY} ml-3`} disabled={busy} onClick={() => loadDefaults(true)}>
@@ -360,11 +360,11 @@ export default function ClientReportBuilder({
           )}
         </div>
       )}
-      <p role="status" className="mt-3 text-sm text-emerald-800">{message}</p>
+      <p role="status" className="mt-3 text-sm text-good">{message}</p>
 
       {preview && (
-        <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3">
-          <p className="text-sm text-amber-900">
+        <div className="mt-4 rounded-md border border-line-strong bg-medium-soft p-3">
+          <p className="text-sm text-medium">
             Review this preview. Approving saves exactly this content and its sources; editing the draft clears the
             preview.
           </p>
@@ -372,7 +372,7 @@ export default function ClientReportBuilder({
             title="Client report preview"
             srcDoc={preview.html}
             sandbox=""
-            className="mt-3 h-[640px] w-full rounded border border-slate-300 bg-white"
+            className="mt-3 h-[640px] w-full rounded border border-line-strong bg-surface"
           />
           <button className={`${PRIMARY} mt-3`} disabled={busy} onClick={approve}>
             {busy ? "Approving…" : "Approve and save report"}
@@ -387,8 +387,8 @@ export default function ClientReportBuilder({
             {reports.map((report) => (
               <li key={report.id} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
                 <span>
-                  Report #{report.id} · approved {new Date(report.approved_at).toLocaleString()}
-                  <span className="ml-2 font-mono text-xs text-slate-400">{report.content_sha256.slice(0, 12)}</span>
+                  Report #{report.id} · approved {formatDateTime(report.approved_at)}
+                  <span className="ml-2 font-mono text-xs text-faint">{report.content_sha256.slice(0, 12)}</span>
                 </span>
                 <span className="flex gap-2">
                   {FORMATS.map(({ format, label }) => (

@@ -16,6 +16,7 @@ def analyze_csv(csv_bytes: bytes, source_name: str, db_path: Path | str) -> dict
     """Run the full pipeline on raw CSV bytes and persist the result."""
     portfolio = load_portfolio(csv_bytes, source_name=source_name)
     summary = analytics.build_summary(portfolio)
+    summary["rule_checks"] = rules.run_checks(portfolio)
     flags = [f.to_dict() for f in rules.run_rules(portfolio)]
 
     sha = db.file_sha256(csv_bytes)
