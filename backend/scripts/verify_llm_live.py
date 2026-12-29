@@ -110,7 +110,7 @@ def main() -> int:
 
     banned = []
     for text in _walk_strings(sections):
-        banned += compliance.find_violations(text)
+        banned += compliance.find_violations(text, compliance.names_in_analysis(analysis))
     narrative = [
         *sections["executive_summary"],
         *(i["message"] for i in sections["key_review_items"]),
@@ -119,7 +119,7 @@ def main() -> int:
         *sections["follow_up_items"],
     ]
     for text in narrative:
-        banned += compliance.find_llm_violations(text)
+        banned += compliance.find_llm_violations(text, compliance.names_for_written_text(analysis, goal=True))
     checks.append(("no banned phrases", not banned, f"found {banned}" if banned else ""))
 
     markdown = brief_to_markdown(brief)

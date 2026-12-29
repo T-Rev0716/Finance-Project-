@@ -320,8 +320,9 @@ def generate_brief(analysis: dict, generator: str | None = None) -> dict:
         sections = GENERATORS[name](analysis)
         final_name = name
 
+    names = compliance.names_in_analysis(analysis)
     for text in _walk_strings(sections):
-        compliance.assert_compliant_text(text, context="brief")
+        compliance.assert_compliant_text(text, context="brief", names=names)
     return {
         "analysis_id": analysis["id"],
         "source_name": analysis["source_name"],

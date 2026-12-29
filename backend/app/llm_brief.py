@@ -11,7 +11,7 @@ mapping and disclaimers cannot be altered by the model.
 Validation compares the model output back against the packet:
 - strict schema (exactly the five allowed keys, non-empty bounded strings),
 - review items map 1:1, in order, to the stored flag rule_ids,
-- an extended banned-phrase scan (advisor-support language only),
+- an extended banned-phrase scan (advisor-support language only; names from the file excepted),
 - a fact-token guard: every dollar amount, percentage, ticker-like token,
   and snake_case identifier in the narrative must already appear in the
   packet, so hallucinated values trigger fallback.
@@ -25,7 +25,7 @@ import re
 from . import compliance
 from .brief import _deterministic_brief
 
-PROMPT_VERSION = "brief-prompt-v2"
+PROMPT_VERSION = "brief-prompt-v3"
 
 NARRATIVE_KEYS = [
     "executive_summary",
@@ -56,7 +56,9 @@ Hard rules:
 - Never suggest buying, selling, holding, trading, rebalancing, tax-loss harvesting,
   or performance expectations. Never use: buy, sell, hold, guaranteed, risk-free,
   best investment, will outperform, should invest, tax-loss harvesting, harvest losses,
-  execute trades, rebalance now, make changes to taxable positions.
+  execute trades, rebalance now, make changes to taxable positions. The only exception is a
+  security name, client goal, or file name that contains such a word: copy it exactly as it
+  appears in the packet.
 - Every dollar amount, percentage, and ticker you write must appear in the packet.
   Copy numeric values exactly as they appear (rounding to fewer decimal places is
   acceptable); never compute, convert, estimate, or introduce new figures.
@@ -210,8 +212,11 @@ def _string_list_errors(key: str, value) -> list[str]:
     return errors
 
 
-def validate_llm_payload(payload, packet: dict) -> list[str]:
-    """Return every problem found; an empty list means the payload is accepted."""
+def validate_llm_payload(payload, packet: dict, names: compliance.Names | None = None) -> list[str]:
+    """Return every problem found; an empty list means the payload is accepted.
+
+    names: what the model may quote even when a name contains a banned word.
+    """
     if not isinstance(payload, dict):
         return ["response is not a JSON object"]
 
@@ -267,7 +272,7 @@ def validate_llm_payload(payload, packet: dict) -> list[str]:
         *payload["follow_up_items"],
     ]
     for text in narrative_strings:
-        violations = compliance.find_llm_violations(text)
+        violations = compliance.find_llm_violations(text, names)
         if violations:
             errors.append(f"banned phrase(s) {violations} in {text!r}")
     errors.extend(find_fact_errors(narrative_strings, packet))
@@ -299,7 +304,7 @@ def generate_llm_sections(analysis: dict, provider) -> dict:
     except (json.JSONDecodeError, TypeError) as exc:
         raise LLMBriefError(f"invalid JSON from model: {exc}") from exc
 
-    errors = validate_llm_payload(payload, packet)
+    errors = validate_llm_payload(payload, packet, compliance.names_for_written_text(analysis, goal=True))
     if errors:
         raise LLMBriefError("validation failed: " + "; ".join(errors[:5]))
 

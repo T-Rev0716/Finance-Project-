@@ -148,12 +148,14 @@ def draft_defaults(db_path, analysis_id: int) -> dict:
     }
 
 
-def _check_language(text: str, label: str) -> None:
-    violations = compliance.find_violations(text)
+def _check_language(text: str, label: str, names: compliance.Names) -> None:
+    violations = compliance.find_violations(text, names)
     if violations:
+        holdings = names.written_in_lower_case(text)
         raise ReportInvalid(
             f"{label} contains direct-advice wording ({', '.join(sorted(set(violations)))}). "
             "Rephrase it as a consideration for discussion."
+            + (f" To name a holding, write it with capitals: {', '.join(holdings)}." if holdings else "")
         )
 
 
@@ -197,7 +199,8 @@ def build(db_path, analysis_id: int, draft: Draft) -> tuple[dict, dict]:
     if draft.brief_id != brief_id:
         raise ReportConflict("A newer review brief was generated for this analysis. Reload and preview the report again.")
 
-    _check_language(draft.client_summary, "The client summary")
+    names = compliance.names_for_written_text(analysis)
+    _check_language(draft.client_summary, "The client summary", names)
     current = {item["finding_id"]: item for item in reviews.get_reviews(db_path, analysis_id)["items"]}
     follow_ups, review_refs = [], []
     for selected in draft.follow_ups:
@@ -209,7 +212,7 @@ def build(db_path, analysis_id: int, draft: Draft) -> tuple[dict, dict]:
                 f"The review for “{item['flag']['title']}” changed (now revision {item['version']}). "
                 "Reload and preview the report again."
             )
-        _check_language(selected.client_text, f"The follow-up for “{item['flag']['title']}”")
+        _check_language(selected.client_text, f"The follow-up for “{item['flag']['title']}”", names)
         follow_ups.append({
             "title": item["flag"]["title"], "severity": item["flag"]["severity"],
             "status": STATUS_LABELS[item["status"]], "client_text": selected.client_text,
