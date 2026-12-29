@@ -2,8 +2,8 @@
 
 import { useMemo, useState } from "react";
 
-import { AllocationItem, Holding, PortfolioSummary } from "@/lib/api";
-import { formatMoney, formatPct, signedMoney } from "@/lib/format";
+import { AllocationItem, Flag, Holding, PortfolioSummary } from "@/lib/api";
+import { formatMoney, formatPct, formatShare, signedMoney } from "@/lib/format";
 
 const SECTOR_THRESHOLD = 35;
 // Colour follows the asset class, not its rank, so classes look the same in every portfolio.
@@ -13,7 +13,9 @@ const CLASS_COLOR: Record<string, string> = {
   Cash: "var(--series-2)",
 };
 
-export default function PortfolioView({ summary }: { summary: PortfolioSummary }) {
+export default function PortfolioView({ summary, flags }: { summary: PortfolioSummary; flags: Flag[] }) {
+  // The engine decided which sectors are above the limit. Rounded percentages cannot settle that again here.
+  const raised = new Map(flags.filter((f) => f.rule_id === "concentration_sector").map((f) => [f.evidence.sector, f.evidence.above_by]));
   const sectorLimit = summary.rule_checks?.find((c) => c.rule_id === "concentration_sector");
   return (
     <div className="space-y-6">
@@ -29,6 +31,7 @@ export default function PortfolioView({ summary }: { summary: PortfolioSummary }
           <Bars
             items={summary.sector_allocation}
             limit={sectorLimit && "threshold_pct" in sectorLimit ? sectorLimit.threshold_pct : SECTOR_THRESHOLD}
+            raised={raised}
           />
           <p className="mt-4 text-xs text-muted">
             Sectors are the labels in the file. Funds are not looked through to their underlying holdings, and the threshold does not apply to cash.
@@ -69,19 +72,20 @@ function AssetBar({ items }: { items: AllocationItem[] }) {
   );
 }
 
-function Bars({ items, limit }: { items: AllocationItem[]; limit?: number }) {
+function Bars({ items, limit, raised }: { items: AllocationItem[]; limit?: number; raised?: Map<unknown, unknown> }) {
   // With a threshold line the scale must reach it; otherwise the largest bar fills the row.
   const scale = Math.max(limit ? limit * 1.15 : 0, ...items.map((i) => i.weight_pct), 1);
   return (
     <div className="relative mt-3">
       <ul className="space-y-3 text-sm">
         {items.map((i) => {
-          const over = limit !== undefined && i.name !== "Cash" && i.weight_pct > limit;
+          const over = raised?.has(i.name) ?? false;
+          const aboveBy = raised?.get(i.name);
           return (
             <li key={i.name} title={`${i.name}: ${formatPct(i.weight_pct)}, ${formatMoney(i.market_value)}`}>
               <div className="flex justify-between gap-3">
-                <span className="min-w-0">{i.name}{over && <span className="ml-2 text-xs font-medium text-high">Above threshold</span>}</span>
-                <span className="shrink-0 tabular-nums"><span className="text-muted">{formatMoney(i.market_value)}</span><span className="ml-3 inline-block w-12 text-right font-medium">{formatPct(i.weight_pct)}</span></span>
+                <span className="min-w-0">{i.name}{over && <span className="ml-2 text-xs font-medium text-high">Above threshold{typeof aboveBy === "number" && ` by ${formatMoney(aboveBy, true)}`}</span>}</span>
+                <span className="shrink-0 tabular-nums"><span className="text-muted">{formatMoney(i.market_value)}</span><span className="ml-3 inline-block min-w-12 text-right font-medium">{limit === undefined ? formatPct(i.weight_pct) : formatShare(i.weight_pct, limit)}</span></span>
               </div>
               <div className="relative mt-1 h-2">
                 <div className="h-2 rounded-r-[4px]" style={{ width: `${(i.weight_pct / scale) * 100}%`, background: over ? "var(--over)" : "var(--accent)" }} />

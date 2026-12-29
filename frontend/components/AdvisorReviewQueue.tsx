@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { FindingReview, ReviewSaveError, ReviewStatus, getReviews, saveReview } from "@/lib/api";
-import { describeEvidence, findingMeasure, formatDateTime, formatDay, formatPct } from "@/lib/format";
+import { describeEvidence, findingMeasure, formatDateTime, formatDay, formatPct, formatShare } from "@/lib/format";
 import { useUnsaved } from "@/lib/unsaved";
 
 import { Alert, DuePill, EmptyState, Loading, STATUS_LABELS, SeverityPill, StatusPill, ThresholdGauge } from "./ui";
@@ -183,7 +183,7 @@ function FindingCard({ analysisId, item, showGauge, onSaved }: { analysisId: num
         <div className="mt-3 grid grid-cols-[1fr_auto] items-center gap-4">
           <ThresholdGauge measured={measure.measured} limit={measure.limit} exceeded />
           <span className="text-sm font-medium tabular-nums">
-            {formatPct(measure.measured)} <span className="ml-1 font-normal text-muted">limit {formatPct(measure.limit, 0)}</span>
+            {formatShare(measure.measured, measure.limit)} <span className="ml-1 font-normal text-muted">limit {formatPct(measure.limit, 0)}</span>
           </span>
         </div>
       )}

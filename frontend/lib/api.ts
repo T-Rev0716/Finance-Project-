@@ -77,6 +77,8 @@ export type RuleCheck =
       subject: string | null;
       measured_pct: number;
       threshold_pct: number;
+      /** Dollars above the threshold, sent when the rounded share looks equal to it. */
+      above_by?: number;
     }
   | { rule_id: string; name: string; status: "noted" | "clear"; subject: null; count: number; amount: number };
 

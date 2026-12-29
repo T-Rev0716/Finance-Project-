@@ -15,6 +15,7 @@ Deterministic remains the default; no external API keys are required.
 from datetime import datetime, timezone
 
 from . import ENGINE_VERSION, compliance
+from .limits import above
 
 DEFAULT_GENERATOR = "deterministic-v1"
 
@@ -71,12 +72,12 @@ def _talking_point(flag: dict) -> str:
     if rule_id == "concentration_single_holding":
         return (
             f"Review position sizing for {ev['security_name']} ({ev['ticker']}), which represents "
-            f"{ev['weight_pct']}% of portfolio value against the 20% review threshold."
+            f"{ev['weight_pct']}% of portfolio value, {above(ev.get('above_by'))} the 20% review threshold."
         )
     if rule_id == "concentration_sector":
         return (
             f"Evaluate diversification across sectors: {ev['sector']} represents "
-            f"{ev['weight_pct']}% of portfolio value against the 35% review threshold."
+            f"{ev['weight_pct']}% of portfolio value, {above(ev.get('above_by'))} the 35% review threshold."
         )
     if rule_id == "cash_drag":
         return (

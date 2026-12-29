@@ -11,16 +11,15 @@ may indicate) and are checked by the compliance guard before returning.
 
 from dataclasses import dataclass, field, asdict
 
-import pandas as pd
-
 from . import compliance
 from .ingestion import Portfolio
+from .limits import above, dollars, exceeds, hidden_excess, percent
 
-# Thresholds (fractions of total portfolio market value).
-SINGLE_HOLDING_MAX_WEIGHT = 0.20
-SECTOR_MAX_WEIGHT = 0.35
-CASH_DRAG_MIN_WEIGHT = 0.10
-CONSERVATIVE_EQUITY_MAX_WEIGHT = 0.60
+# Thresholds, in percent of total portfolio market value.
+SINGLE_HOLDING_MAX_PCT = 20.0
+SECTOR_MAX_PCT = 35.0
+CASH_DRAG_MIN_PCT = 10.0
+CONSERVATIVE_EQUITY_MAX_PCT = 60.0
 
 CASH_ASSET_CLASS = "Cash"
 EQUITY_ASSET_CLASS = "Equity"
@@ -39,39 +38,55 @@ class Flag:
         return asdict(self)
 
 
-def _pct(fraction: float) -> float:
-    return round(fraction * 100, 2)
+def _total(portfolio: Portfolio) -> int:
+    return int(portfolio.holdings["market_value_cents"].sum())
+
+
+def _class_cents(portfolio: Portfolio, asset_class: str) -> int:
+    df = portfolio.holdings
+    return int(df.loc[df["asset_class"] == asset_class, "market_value_cents"].sum())
+
+
+def _non_cash_cents(portfolio: Portfolio, column: str) -> dict[str, int]:
+    """Cents per ticker or sector, largest first and then by name. Cash is exempt from both limits."""
+    df = portfolio.holdings
+    groups = df[df["asset_class"] != CASH_ASSET_CLASS].groupby(column)["market_value_cents"].sum()
+    return {str(name): int(cents) for name, cents in sorted(groups.items(), key=lambda item: (-item[1], item[0]))}
+
+
+def _weight(value: int, total: int, limit: float) -> dict:
+    """Evidence shared by the weight rules. above_by appears when rounding hides the excess."""
+    hidden = hidden_excess(value, total, limit)
+    return {"portfolio_total": dollars(total), "weight_pct": percent(value, total),
+            **({} if hidden is None else {"above_by": hidden})}
 
 
 def rule_single_holding_concentration(portfolio: Portfolio) -> list[Flag]:
     """Any single non-cash holding above 20% of total portfolio value."""
     df = portfolio.holdings
-    total = float(df["market_value"].sum())
-    non_cash = df[df["asset_class"] != CASH_ASSET_CLASS]
-    by_ticker = non_cash.groupby("ticker", sort=False)["market_value"].sum()
+    total, limit = _total(portfolio), SINGLE_HOLDING_MAX_PCT
 
     flags = []
-    for ticker, value in by_ticker.items():
-        name = str(non_cash.loc[non_cash["ticker"] == ticker, "security_name"].iloc[0])
-        weight = float(value) / total
-        if weight > SINGLE_HOLDING_MAX_WEIGHT:
+    for ticker, value in _non_cash_cents(portfolio, "ticker").items():
+        if exceeds(value, total, limit):
+            name = str(df.loc[df["ticker"] == ticker, "security_name"].iloc[0])
+            weight = _weight(value, total, limit)
             flags.append(
                 Flag(
                     rule_id="concentration_single_holding",
                     severity="high",
                     title=f"Concentration review: {ticker}",
                     message=(
-                        f"{name} ({ticker}) represents {_pct(weight)}% of the portfolio, above the "
-                        f"{_pct(SINGLE_HOLDING_MAX_WEIGHT)}% single-holding review threshold. This may "
+                        f"{name} ({ticker}) represents {weight['weight_pct']}% of the portfolio, {above(weight.get('above_by'))} the "
+                        f"{limit}% single-holding review threshold. This may "
                         "indicate concentration risk; consider reviewing position sizing with the client."
                     ),
-                    threshold=f"single holding > {_pct(SINGLE_HOLDING_MAX_WEIGHT)}% of portfolio",
+                    threshold=f"single holding > {limit}% of portfolio",
                     evidence={
                         "ticker": ticker,
                         "security_name": name,
-                        "market_value": round(float(value), 2),
-                        "portfolio_total": round(total, 2),
-                        "weight_pct": _pct(weight),
+                        "market_value": dollars(value),
+                        **weight,
                     },
                 )
             )
@@ -81,32 +96,29 @@ def rule_single_holding_concentration(portfolio: Portfolio) -> list[Flag]:
 def rule_sector_concentration(portfolio: Portfolio) -> list[Flag]:
     """Any non-cash sector above 35% of total portfolio value."""
     df = portfolio.holdings
-    total = float(df["market_value"].sum())
-    non_cash = df[df["asset_class"] != CASH_ASSET_CLASS]
-    by_sector = non_cash.groupby("sector", sort=False)["market_value"].sum()
+    total, limit = _total(portfolio), SECTOR_MAX_PCT
 
     flags = []
-    for sector, value in by_sector.items():
-        weight = float(value) / total
-        if weight > SECTOR_MAX_WEIGHT:
-            tickers = sorted(non_cash.loc[non_cash["sector"] == sector, "ticker"].unique().tolist())
+    for sector, value in _non_cash_cents(portfolio, "sector").items():
+        if exceeds(value, total, limit):
+            in_sector = (df["sector"] == sector) & (df["asset_class"] != CASH_ASSET_CLASS)
+            weight = _weight(value, total, limit)
             flags.append(
                 Flag(
                     rule_id="concentration_sector",
                     severity="medium",
                     title=f"Sector concentration review: {sector}",
                     message=(
-                        f"The {sector} sector represents {_pct(weight)}% of the portfolio, above the "
-                        f"{_pct(SECTOR_MAX_WEIGHT)}% sector review threshold. This may indicate sector "
+                        f"The {sector} sector represents {weight['weight_pct']}% of the portfolio, {above(weight.get('above_by'))} the "
+                        f"{limit}% sector review threshold. This may indicate sector "
                         "concentration; consider evaluating diversification across sectors."
                     ),
-                    threshold=f"sector > {_pct(SECTOR_MAX_WEIGHT)}% of portfolio",
+                    threshold=f"sector > {limit}% of portfolio",
                     evidence={
-                        "sector": str(sector),
-                        "market_value": round(float(value), 2),
-                        "portfolio_total": round(total, 2),
-                        "weight_pct": _pct(weight),
-                        "tickers": tickers,
+                        "sector": sector,
+                        "market_value": dollars(value),
+                        **weight,
+                        "tickers": sorted(df.loc[in_sector, "ticker"].unique().tolist()),
                     },
                 )
             )
@@ -115,27 +127,25 @@ def rule_sector_concentration(portfolio: Portfolio) -> list[Flag]:
 
 def rule_cash_drag(portfolio: Portfolio) -> list[Flag]:
     """Cash above 10% of total portfolio value."""
-    df = portfolio.holdings
-    total = float(df["market_value"].sum())
-    cash_value = float(df.loc[df["asset_class"] == CASH_ASSET_CLASS, "market_value"].sum())
-    weight = cash_value / total
-    if weight <= CASH_DRAG_MIN_WEIGHT:
+    total, limit = _total(portfolio), CASH_DRAG_MIN_PCT
+    cash = _class_cents(portfolio, CASH_ASSET_CLASS)
+    if not exceeds(cash, total, limit):
         return []
+    weight = _weight(cash, total, limit)
     return [
         Flag(
             rule_id="cash_drag",
             severity="medium",
             title="Cash allocation review",
             message=(
-                f"Cash represents {_pct(weight)}% of the portfolio, above the "
-                f"{_pct(CASH_DRAG_MIN_WEIGHT)}% review threshold. This may indicate cash drag; "
+                f"Cash represents {weight['weight_pct']}% of the portfolio, {above(weight.get('above_by'))} the "
+                f"{limit}% review threshold. This may indicate cash drag; "
                 "consider reviewing whether the cash level aligns with the client's goals and timeline."
             ),
-            threshold=f"cash > {_pct(CASH_DRAG_MIN_WEIGHT)}% of portfolio",
+            threshold=f"cash > {limit}% of portfolio",
             evidence={
-                "cash_market_value": round(cash_value, 2),
-                "portfolio_total": round(total, 2),
-                "weight_pct": _pct(weight),
+                "cash_market_value": dollars(cash),
+                **weight,
             },
         )
     ]
@@ -145,12 +155,12 @@ def rule_risk_tolerance_mismatch(portfolio: Portfolio) -> list[Flag]:
     """Conservative risk tolerance combined with a high equity allocation."""
     if portfolio.risk_tolerance != "Conservative":
         return []
-    df = portfolio.holdings
-    total = float(df["market_value"].sum())
-    equity_value = float(df.loc[df["asset_class"] == EQUITY_ASSET_CLASS, "market_value"].sum())
-    weight = equity_value / total
-    if weight <= CONSERVATIVE_EQUITY_MAX_WEIGHT:
+    total, limit = _total(portfolio), CONSERVATIVE_EQUITY_MAX_PCT
+    equity = _class_cents(portfolio, EQUITY_ASSET_CLASS)
+    if not exceeds(equity, total, limit):
         return []
+    weight = _weight(equity, total, limit)
+    weight["equity_weight_pct"] = weight.pop("weight_pct")
     return [
         Flag(
             rule_id="risk_tolerance_mismatch",
@@ -158,20 +168,16 @@ def rule_risk_tolerance_mismatch(portfolio: Portfolio) -> list[Flag]:
             title="Risk tolerance alignment review",
             message=(
                 f"The client's stated risk tolerance is Conservative, but equities represent "
-                f"{_pct(weight)}% of the portfolio, above the {_pct(CONSERVATIVE_EQUITY_MAX_WEIGHT)}% "
+                f"{weight['equity_weight_pct']}% of the portfolio, {above(weight.get('above_by'))} the {limit}% "
                 "review threshold for conservative profiles. This may indicate a mismatch between the "
                 "portfolio and the client's risk profile; consider discussing whether the allocation "
                 "profile remains aligned with the client's stated risk tolerance."
             ),
-            threshold=(
-                f"risk_tolerance == Conservative and equity > "
-                f"{_pct(CONSERVATIVE_EQUITY_MAX_WEIGHT)}% of portfolio"
-            ),
+            threshold=f"risk_tolerance == Conservative and equity > {limit}% of portfolio",
             evidence={
                 "risk_tolerance": portfolio.risk_tolerance,
-                "equity_market_value": round(equity_value, 2),
-                "portfolio_total": round(total, 2),
-                "equity_weight_pct": _pct(weight),
+                "equity_market_value": dollars(equity),
+                **weight,
             },
         )
     ]
@@ -185,7 +191,7 @@ def rule_taxable_unrealized_loss(portfolio: Portfolio) -> list[Flag]:
     tax review language must never attach to them.
     """
     df = portfolio.holdings
-    taxable_losses = df[(~df["is_retirement_account"]) & (df["unrealized_gain_loss"] < 0)]
+    taxable_losses = df[(~df["is_retirement_account"]) & (df["unrealized_gain_loss_cents"] < 0)]
 
     flags = []
     for row in taxable_losses.itertuples():
@@ -207,9 +213,9 @@ def rule_taxable_unrealized_loss(portfolio: Portfolio) -> list[Flag]:
                     "security_name": row.security_name,
                     "account_type": row.account_type,
                     "is_retirement_account": bool(row.is_retirement_account),
-                    "market_value": round(float(row.market_value), 2),
-                    "cost_basis": round(float(row.cost_basis), 2),
-                    "unrealized_gain_loss": round(float(row.unrealized_gain_loss), 2),
+                    "market_value": dollars(row.market_value_cents),
+                    "cost_basis": dollars(row.cost_basis_cents),
+                    "unrealized_gain_loss": dollars(row.unrealized_gain_loss_cents),
                 },
             )
         )
@@ -225,22 +231,16 @@ ALL_RULES = [
 ]
 
 
-def _largest(df: pd.DataFrame, column: str, total: float) -> tuple[str | None, float]:
-    """Largest non-cash group and its weight, using the same grouping as the rules."""
-    groups = df[df["asset_class"] != CASH_ASSET_CLASS].groupby(column, sort=False)["market_value"].sum()
-    if groups.empty:
-        return None, 0.0
-    return str(groups.idxmax()), float(groups.max()) / total
-
-
-def _weight_check(rule_id: str, name: str, subject: str | None, weight: float, limit: float) -> dict:
+def _weight_check(rule_id: str, name: str, subject: str | None, value: int, total: int, limit: float) -> dict:
+    hidden = hidden_excess(value, total, limit)
     return {
         "rule_id": rule_id,
         "name": name,
-        "status": "exceeded" if weight > limit else "within",
+        "status": "exceeded" if exceeds(value, total, limit) else "within",
         "subject": subject,
-        "measured_pct": _pct(weight),
-        "threshold_pct": _pct(limit),
+        "measured_pct": percent(value, total),
+        "threshold_pct": limit,
+        **({} if hidden is None else {"above_by": hidden}),
     }
 
 
@@ -250,25 +250,25 @@ def run_checks(portfolio: Portfolio) -> list[dict]:
     A finding list alone cannot distinguish "checked and within the threshold" from
     "never checked". Statuses: exceeded | within | not_applicable (weight rules), and
     noted | clear for the taxable-loss observation, which has no percentage threshold.
+    above_by (dollars) is present when the rounded weight looks equal to the threshold.
     """
     df = portfolio.holdings
-    total = float(df["market_value"].sum())
+    total = _total(portfolio)
 
-    def class_weight(asset_class: str) -> float:
-        return float(df.loc[df["asset_class"] == asset_class, "market_value"].sum()) / total
+    def largest(column: str) -> tuple[str | None, int]:
+        return next(iter(_non_cash_cents(portfolio, column).items()), (None, 0))
 
-    ticker, holding_weight = _largest(df, "ticker", total)
-    sector, sector_weight = _largest(df, "sector", total)
     equity = _weight_check("risk_tolerance_mismatch", "Equity for a Conservative profile", "Equity",
-                           class_weight(EQUITY_ASSET_CLASS), CONSERVATIVE_EQUITY_MAX_WEIGHT)
+                           _class_cents(portfolio, EQUITY_ASSET_CLASS), total, CONSERVATIVE_EQUITY_MAX_PCT)
     if portfolio.risk_tolerance != "Conservative":
-        equity["status"] = "not_applicable"
-    losses = df[(~df["is_retirement_account"]) & (df["unrealized_gain_loss"] < 0)]
+        equity = {k: v for k, v in equity.items() if k != "above_by"} | {"status": "not_applicable"}
+    losses = df.loc[(~df["is_retirement_account"]) & (df["unrealized_gain_loss_cents"] < 0), "unrealized_gain_loss_cents"]
     return [
-        _weight_check("concentration_single_holding", "Largest single holding", ticker,
-                      holding_weight, SINGLE_HOLDING_MAX_WEIGHT),
-        _weight_check("concentration_sector", "Largest sector", sector, sector_weight, SECTOR_MAX_WEIGHT),
-        _weight_check("cash_drag", "Cash allocation", "Cash", class_weight(CASH_ASSET_CLASS), CASH_DRAG_MIN_WEIGHT),
+        _weight_check("concentration_single_holding", "Largest single holding",
+                      *largest("ticker"), total, SINGLE_HOLDING_MAX_PCT),
+        _weight_check("concentration_sector", "Largest sector", *largest("sector"), total, SECTOR_MAX_PCT),
+        _weight_check("cash_drag", "Cash allocation", "Cash",
+                      _class_cents(portfolio, CASH_ASSET_CLASS), total, CASH_DRAG_MIN_PCT),
         equity,
         {
             "rule_id": "tax_review_taxable_loss",
@@ -276,7 +276,7 @@ def run_checks(portfolio: Portfolio) -> list[dict]:
             "status": "noted" if len(losses) else "clear",
             "subject": None,
             "count": int(len(losses)),
-            "amount": round(float(losses["unrealized_gain_loss"].sum()), 2) if len(losses) else 0.0,
+            "amount": dollars(losses.sum()),
         },
     ]
 

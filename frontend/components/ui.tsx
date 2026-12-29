@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { Flag, ReviewStatus } from "@/lib/api";
-import { dueState, formatDay, formatPct } from "@/lib/format";
+import { dueState, formatDay, formatPct, formatShare } from "@/lib/format";
 
 export const STATUS_LABELS: Record<ReviewStatus, string> = {
   open: "Open",
@@ -77,7 +77,7 @@ export function ThresholdGauge({
   return (
     <div
       role="img"
-      aria-label={`${formatPct(measured)} measured, ${formatPct(limit)} review threshold`}
+      aria-label={`${formatShare(measured, limit)} measured, ${formatPct(limit)} review threshold`}
       className="relative h-7"
     >
       <div

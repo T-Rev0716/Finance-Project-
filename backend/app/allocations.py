@@ -3,8 +3,9 @@
 The advisor enters the targets; this module only does the arithmetic and records it.
 It never proposes a target, selects a security, or estimates taxes, costs or returns.
 
-- Exact Decimal arithmetic on the holdings stored with the analysis. Values are rounded
-  (half up) only in the returned strings, so rounding never feeds back into a result.
+- Exact arithmetic on whole cents, with the same functions the review rules use, so this page
+  and Review cannot disagree about a limit. Values are rounded (half up) only in the returned
+  strings, so rounding never feeds back into a result.
 - Targets are percentages with at most two decimals that add up to exactly 100, and
   every asset class held in the chosen scope needs one: 0 must be entered, not implied.
 - A saved comparison is immutable (database triggers). A revision is a new record.
@@ -14,16 +15,17 @@ briefs or client reports.
 """
 import json
 from contextlib import closing
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
+from fractions import Fraction
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import db, rules
+from .limits import dollars, exceeds, hidden_excess, percent, to_cents
 
 WHOLE_FILE = "all"
-CENT = Decimal("0.01")
 HUNDRED = Decimal(100)
 
 STATEMENT = (
@@ -75,18 +77,19 @@ class ComparisonInvalid(Exception):
     pass
 
 
-def _text(value: Decimal) -> str:
-    rounded = value.quantize(CENT, rounding=ROUND_HALF_UP)
-    return f"{abs(rounded) if rounded == 0 else rounded:f}"  # Never "-0.00".
+def _two_places(value) -> str:
+    return f"{float(value):.2f}"
 
 
-def _threshold(rule_id: str, label: str, limit: float, current: Decimal, target: Decimal) -> dict:
-    # Thresholds are fractions such as 0.60; str() keeps the decimal value the rule states.
-    limit_pct = Decimal(str(limit)) * HUNDRED
+def _threshold(rule_id: str, label: str, limit: float, asset_class: str,
+               current: dict[str, int], total: int, targets: dict[str, Fraction]) -> dict:
+    value, target = current.get(asset_class, 0), targets.get(asset_class, 0)
+    hidden = hidden_excess(value, total, limit)
     return {
-        "rule_id": rule_id, "label": label, "threshold_pct": _text(limit_pct),
-        "current_pct": _text(current), "target_pct": _text(target),
-        "current_exceeds": current > limit_pct, "target_exceeds": target > limit_pct,
+        "rule_id": rule_id, "label": label, "threshold_pct": _two_places(limit),
+        "current_pct": _two_places(percent(value, total)), "target_pct": _two_places(target),
+        "current_exceeds": exceeds(value, total, limit), "target_exceeds": exceeds(target, 100, limit),
+        **({} if hidden is None else {"current_above_by": _two_places(hidden)}),
     }
 
 
@@ -98,50 +101,48 @@ def compute(analysis: dict, request: ComparisonInput) -> dict:
             raise ComparisonInvalid(f"This file has no “{request.scope}” holdings.")
         holdings = [h for h in holdings if h["account_type"] == request.scope]
 
-    current: dict[str, Decimal] = {}
+    current: dict[str, int] = {}  # Cents per asset class.
     for holding in holdings:
-        name = holding["asset_class"]
-        current[name] = current.get(name, Decimal(0)) + Decimal(str(holding["market_value"]))
-    total = sum(current.values(), Decimal(0))
+        cents, _ = to_cents(holding["market_value"])
+        current[holding["asset_class"]] = current.get(holding["asset_class"], 0) + cents
+    total = sum(current.values())
     if total <= 0:
         raise ComparisonInvalid("The selected holdings have no market value to compare.")
 
-    targets = {t.asset_class: t.target_pct for t in request.targets}
+    targets = {t.asset_class: Fraction(t.target_pct) for t in request.targets}
     missing = [name for name in current if name not in targets]
     if missing:
         raise ComparisonInvalid(
             f"Enter a target for every asset class held: {', '.join(sorted(missing))}. Use 0 if the target is none."
         )
 
-    rows, moved = [], Decimal(0)
-    for name in sorted(targets, key=lambda n: (-current.get(n, Decimal(0)), n)):
-        value = current.get(name, Decimal(0))
-        current_pct = value / total * HUNDRED
-        target_value = total * targets[name] / HUNDRED
+    rows, moved = [], Fraction(0)
+    for name in sorted(targets, key=lambda n: (-current.get(n, 0), n)):
+        value = current.get(name, 0)
+        target_value = total * targets[name] / 100
         change = target_value - value
         moved += abs(change)
         rows.append({
             "asset_class": name, "held": name in current,
-            "current_value": _text(value), "current_pct": _text(current_pct),
-            "target_pct": _text(targets[name]), "target_value": _text(target_value),
-            "difference_pp": _text(targets[name] - current_pct), "difference_value": _text(change),
+            "current_value": _two_places(dollars(value)), "current_pct": _two_places(percent(value, total)),
+            "target_pct": _two_places(targets[name]), "target_value": _two_places(dollars(target_value)),
+            "difference_pp": _two_places(percent(change, total)), "difference_value": _two_places(dollars(change)),
         })
-
-    def pct(name: str) -> tuple[Decimal, Decimal]:
-        return current.get(name, Decimal(0)) / total * HUNDRED, targets.get(name, Decimal(0))
 
     # The review thresholds are defined for the whole file, not for a single account type.
     thresholds = []
     if request.scope == WHOLE_FILE:
-        thresholds.append(_threshold("cash_drag", "Cash", rules.CASH_DRAG_MIN_WEIGHT, *pct(rules.CASH_ASSET_CLASS)))
+        thresholds.append(_threshold("cash_drag", "Cash", rules.CASH_DRAG_MIN_PCT,
+                                     rules.CASH_ASSET_CLASS, current, total, targets))
         if analysis["risk_tolerance"] == "Conservative":
             thresholds.append(_threshold("risk_tolerance_mismatch", "Equity (Conservative profile)",
-                                         rules.CONSERVATIVE_EQUITY_MAX_WEIGHT, *pct(rules.EQUITY_ASSET_CLASS)))
+                                         rules.CONSERVATIVE_EQUITY_MAX_PCT, rules.EQUITY_ASSET_CLASS,
+                                         current, total, targets))
     return {
-        "analysis_id": analysis["id"], "scope": request.scope, "scope_value": _text(total),
+        "analysis_id": analysis["id"], "scope": request.scope, "scope_value": _two_places(dollars(total)),
         "holdings_in_scope": len(holdings), "available_scopes": accounts, "rows": rows,
         # Each dollar leaving one class arrives in another, so half the absolute changes.
-        "reallocated_value": _text(moved / 2), "reallocated_pct": _text(moved / 2 / total * HUNDRED),
+        "reallocated_value": _two_places(dollars(moved / 2)), "reallocated_pct": _two_places(percent(moved / 2, total)),
         "thresholds": thresholds, "statement": STATEMENT,
     }
 

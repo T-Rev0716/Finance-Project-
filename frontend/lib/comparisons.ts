@@ -32,6 +32,8 @@ export interface ComparisonResult {
     target_pct: string;
     current_exceeds: boolean;
     target_exceeds: boolean;
+    /** Dollars above the threshold, sent when the rounded share looks equal to it. */
+    current_above_by?: string;
   }[];
   statement: string;
 }

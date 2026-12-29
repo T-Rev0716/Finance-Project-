@@ -15,6 +15,11 @@ export function formatPct(value: number, digits = 1): string {
   return `${value.toFixed(digits)}%`;
 }
 
+/** A share beside its limit: one decimal, or two when one decimal would make them look equal. */
+export function formatShare(value: number, limit: number): string {
+  return formatPct(value, value !== limit && value.toFixed(1) === limit.toFixed(1) ? 2 : 1);
+}
+
 export function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
 }
@@ -54,6 +59,7 @@ const EVIDENCE_LABELS: Record<string, string> = {
   is_retirement_account: "Retirement account",
   cost_basis: "Cost basis",
   unrealized_gain_loss: "Unrealized gain/loss",
+  above_by: "Above the threshold by",
 };
 
 /** Rule evidence as label/value pairs. Unknown keys still appear, so nothing is hidden. */
@@ -64,7 +70,7 @@ export function describeEvidence(evidence: Record<string, unknown>): { key: stri
     else if (Array.isArray(value)) text = value.join(", ");
     else if (typeof value === "number") {
       if (key.endsWith("_pct")) text = `${value}%`;
-      else if (/value|total|basis|gain_loss/.test(key)) text = formatMoney(value, true);
+      else if (/value|total|basis|gain_loss|above_by/.test(key)) text = formatMoney(value, true);
       else text = String(value);
     } else text = String(value);
     return { key, label: EVIDENCE_LABELS[key] ?? key, value: text };

@@ -173,7 +173,7 @@ function Analysis({ result, tab, onTab, generatorInfo }: { result: AnalysisResul
           </div>
         </div>
       </div>
-      <div {...panel("portfolio")}><PortfolioView summary={summary} /></div>
+      <div {...panel("portfolio")}><PortfolioView summary={summary} flags={flags} /></div>
       <div {...panel("compare")}><CompareView analysisId={result.analysis_id} holdings={summary.holdings} /></div>
       <div {...panel("brief")}>
         <BriefView analysisId={result.analysis_id} active={tab === "brief"} exists={result.audit_log.some((e) => e.event === "brief_generated")} generatorInfo={generatorInfo} />

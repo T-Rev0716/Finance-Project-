@@ -233,6 +233,10 @@ export default function CompareView({ analysisId, holdings }: { analysisId: numb
   );
 }
 
+function side(exceeds: boolean, when: string, pct: string, aboveBy?: string) {
+  return `${exceeds ? "above" : "within"} it ${when} (${pct}%${aboveBy ? `, by ${formatMoney(Number(aboveBy), true)}` : ""})`;
+}
+
 function ResultBody({ result }: { result: ComparisonResult }) {
   const widest = Math.max(...result.rows.map((r) => Math.abs(Number(r.difference_pp))), 1);
   return (
@@ -287,12 +291,8 @@ function ResultBody({ result }: { result: ComparisonResult }) {
         <ul className="mt-4 space-y-1 text-sm">
           {result.thresholds.map((t) => (
             <li key={t.rule_id}>
-              <span className="font-medium">{t.label}:</span>{" "}
-              {t.current_exceeds === t.target_exceeds
-                ? `${t.target_exceeds ? "above" : "within"} the ${Number(t.threshold_pct)}% review threshold today and at the target.`
-                : t.target_exceeds
-                  ? `within the ${Number(t.threshold_pct)}% review threshold today, above it at the target.`
-                  : `above the ${Number(t.threshold_pct)}% review threshold today, within it at the target.`}
+              <span className="font-medium">{t.label}</span>, {Number(t.threshold_pct)}% review threshold:{" "}
+              {side(t.current_exceeds, "today", t.current_pct, t.current_above_by)}, {side(t.target_exceeds, "at the target", t.target_pct)}.
             </li>
           ))}
         </ul>

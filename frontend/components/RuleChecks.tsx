@@ -1,5 +1,5 @@
 import type { RuleCheck } from "@/lib/api";
-import { formatMoney, formatPct } from "@/lib/format";
+import { formatMoney, formatPct, formatShare } from "@/lib/format";
 
 import { ThresholdGauge } from "./ui";
 
@@ -54,10 +54,13 @@ export default function RuleChecks({ checks, riskTolerance }: { checks: RuleChec
             <div className="text-right text-sm tabular-nums">
               {"measured_pct" in check && (
                 <span className="font-medium">
-                  {formatPct(check.measured_pct)} <span className="ml-1 font-normal text-muted">limit {formatPct(check.threshold_pct, 0)}</span>
+                  {formatShare(check.measured_pct, check.threshold_pct)} <span className="ml-1 font-normal text-muted">limit {formatPct(check.threshold_pct, 0)}</span>
                 </span>
               )}
-              <span className={`block text-xs font-medium ${OUTCOME[check.status].className}`}>{OUTCOME[check.status].label}</span>
+              <span className={`block text-xs font-medium ${OUTCOME[check.status].className}`}>
+                {OUTCOME[check.status].label}
+                {"above_by" in check && check.above_by !== undefined && ` by ${formatMoney(check.above_by, true)}`}
+              </span>
             </div>
           </li>
         ))}

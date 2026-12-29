@@ -8,11 +8,14 @@ Only synthetic sample data is supported in Phase 1 — no brokerage
 connections and no real client data.
 """
 
+import re
 from dataclasses import dataclass, field
+from decimal import Decimal
 from io import BytesIO, StringIO
-from math import isfinite, fsum
 
 import pandas as pd
+
+from .limits import to_cents
 
 REQUIRED_COLUMNS = [
     "ticker",
@@ -27,7 +30,12 @@ REQUIRED_COLUMNS = [
     "client_goal",
 ]
 
-NUMERIC_COLUMNS = ["shares", "market_value", "cost_basis"]
+MONEY_COLUMNS = ["market_value", "cost_basis"]
+NUMERIC_COLUMNS = ["shares", *MONEY_COLUMNS]
+
+_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d{1,3})?", re.ASCII | re.IGNORECASE)
+MAX_AMOUNT = 10**13  # Dollars. Whole cents up to here are exact in every number the app stores or shows.
+ROWS_LISTED = 10
 
 VALID_RISK_TOLERANCES = {"Conservative", "Moderate", "Aggressive"}
 
@@ -70,6 +78,20 @@ def _normalize_account_type(value: str) -> str:
     return _ACCOUNT_TYPE_CANONICAL.get(value.strip().lower(), value.strip().title())
 
 
+def _number(value) -> Decimal | None:
+    """A number exactly as it is written in the file, or None."""
+    text = "" if pd.isna(value) else str(value).strip()
+    return Decimal(text) if _NUMBER.fullmatch(text) else None
+
+
+def _row_list(rows: list[int]) -> str:
+    """rows 2 and 4; rows 2, 3 and 5; long lists end with "and 20 more"."""
+    shown, more = rows[:ROWS_LISTED], len(rows) - ROWS_LISTED
+    items = [str(n) for n in shown] + ([f"{more} more"] if more > 0 else [])
+    joined = f"{', '.join(items[:-1])} and {items[-1]}" if len(items) > 1 else items[0]
+    return f"file row{'s' if len(rows) > 1 else ''} {joined}"
+
+
 def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
     """Parse and validate a portfolio CSV from a path, bytes, or file object."""
     if isinstance(source, bytes):
@@ -78,7 +100,8 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
         source = StringIO(source)
 
     try:
-        df = pd.read_csv(source, skip_blank_lines=True)
+        # As text: the default would turn amounts into binary fractions before they reach us.
+        df = pd.read_csv(source, skip_blank_lines=True, dtype=str)
     except Exception as exc:  # noqa: BLE001 - surface parse failures uniformly
         raise IngestionError([f"Could not parse CSV: {exc}"]) from exc
 
@@ -99,16 +122,17 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
         for idx in df.index[missing_text | df[col].eq("")].tolist():
             errors.append(f"Row {idx + 2}: '{col}' is empty.")
 
-    for col in NUMERIC_COLUMNS:
-        df[col] = pd.to_numeric(df[col], errors="coerce")
-        bad_rows = df.index[~df[col].map(isfinite)].tolist()
-        for idx in bad_rows:
-            errors.append(f"Row {idx + 2}: '{col}' must be a finite number (no missing values or infinity).")
+    numbers = {col: [_number(value) for value in df[col]] for col in NUMERIC_COLUMNS}
+    for col, values in numbers.items():
+        for row, value in enumerate(values, start=2):
+            if value is None:
+                errors.append(f"Row {row}: '{col}' must be a finite number (no missing values or infinity).")
+            elif value > MAX_AMOUNT:
+                errors.append(f"Row {row}: '{col}' is above the largest number supported ({MAX_AMOUNT:,}).")
 
     if not errors:
-        for col in NUMERIC_COLUMNS:
-            for idx in df.index[df[col] < 0].tolist():
-                errors.append(f"Row {idx + 2}: '{col}' must not be negative.")
+        for col, values in numbers.items():
+            errors += [f"Row {row}: '{col}' must not be negative." for row, value in enumerate(values, 2) if value < 0]
 
     df["ticker"] = df["ticker"].str.upper()
 
@@ -141,25 +165,29 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
     sector_labels = df.groupby(df["sector"].str.casefold())["sector"].first()
     df["sector"] = df["sector"].str.casefold().map(sector_labels)
 
-    # Reject overflow before summaries, ratios, and JSON persistence.
-    try:
-        totals = {col: fsum(df[col]) for col in ["market_value", "cost_basis"]}
-    except OverflowError as exc:
-        raise IngestionError(["Portfolio totals exceed the supported numeric range."]) from exc
-    if not all(isfinite(value) for value in totals.values()):
-        raise IngestionError(["Portfolio totals must be finite."])
-    if totals["cost_basis"] > 0 and not isfinite(
-        (totals["market_value"] - totals["cost_basis"]) / totals["cost_basis"] * 100
-    ):
-        raise IngestionError(["Portfolio gain/loss percentage exceeds the supported numeric range."])
+    # Every later calculation uses the *_cents columns. The dollar columns hold the same amounts.
+    df["shares"] = [float(value) for value in numbers["shares"]]
+    rounded_rows: set[int] = set()
+    for col in MONEY_COLUMNS:
+        parsed = [to_cents(value) for value in numbers[col]]
+        if sum(cents for cents, _ in parsed) > MAX_AMOUNT * 100:
+            raise IngestionError([f"The {col} total is above the largest amount supported (${MAX_AMOUNT:,})."])
+        rounded_rows |= {row for row, (_, rounded) in enumerate(parsed, start=2) if rounded}
+        df[f"{col}_cents"] = [cents for cents, _ in parsed]
+        df[col] = df[f"{col}_cents"] / 100
 
-    if totals["market_value"] <= 0:
+    if df["market_value_cents"].sum() <= 0:
         raise IngestionError(["Total market value must be greater than zero."])
 
-    df["unrealized_gain_loss"] = df["market_value"] - df["cost_basis"]
+    df["unrealized_gain_loss_cents"] = df["market_value_cents"] - df["cost_basis_cents"]
+    df["unrealized_gain_loss"] = df["unrealized_gain_loss_cents"] / 100
     df["is_retirement_account"] = df["account_type"].isin(RETIREMENT_ACCOUNT_TYPES)
 
     warnings: list[str] = []
+    if rounded_rows:
+        warnings.append(
+            f"Amounts with fractions of a cent were rounded to the nearest cent ({_row_list(sorted(rounded_rows))})."
+        )
     if df["risk_tolerance"].nunique() > 1:
         warnings.append(
             "Multiple risk_tolerance values found; using the first row's value for portfolio-level rules."
