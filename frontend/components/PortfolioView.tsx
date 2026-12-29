@@ -3,9 +3,8 @@
 import { useMemo, useState } from "react";
 
 import { AllocationItem, Flag, Holding, PortfolioSummary } from "@/lib/api";
-import { formatMoney, formatPct, formatShare, signedMoney } from "@/lib/format";
+import { formatLimit, formatMoney, formatPct, formatShare, signedMoney } from "@/lib/format";
 
-const SECTOR_THRESHOLD = 35;
 // Colour follows the asset class, not its rank, so classes look the same in every portfolio.
 const CLASS_COLOR: Record<string, string> = {
   Equity: "var(--series-1)",
@@ -28,7 +27,6 @@ export default function PortfolioView({ summary, flags }: { summary: PortfolioSu
       .flatMap((f) => ((f.evidence.sector_labels ?? [f.evidence.sector]) as unknown[]).map((label) => [label, f.evidence.above_by] as const)),
   );
   const older = summary.sector_allocation.some((s) => !s.counted_as);
-  const sectorLimit = summary.rule_checks?.find((c) => c.rule_id === "concentration_sector");
   return (
     <div className="space-y-6">
       <div className="grid gap-6 lg:grid-cols-2">
@@ -42,11 +40,11 @@ export default function PortfolioView({ summary, flags }: { summary: PortfolioSu
           <h2 className="panel-title">Sector allocation</h2>
           <Bars
             items={summary.sector_allocation}
-            limit={sectorLimit && "threshold_pct" in sectorLimit ? sectorLimit.threshold_pct : SECTOR_THRESHOLD}
+            limit={summary.review_settings.sector_max_pct}
             raised={raised}
           />
           <p className="mt-4 text-xs text-muted">
-            Sectors are the labels in the file. Funds are not looked through to their underlying holdings, and the threshold{" "}
+            Sectors are the labels in the file. Funds are not looked through to their underlying holdings, and the review setting{" "}
             {older ? "does not apply to cash" : "applies to recognized sectors only"}.
           </p>
         </section>
@@ -132,7 +130,7 @@ function Bars({ items, limit, raised }: { items: AllocationItem[]; limit?: numbe
       {limit !== undefined && (
         <p className="mt-3 flex items-center gap-2 text-xs text-muted">
           <span aria-hidden="true" className="inline-block h-3 border-l-2 border-ink" />
-          {formatPct(limit, 0)} sector review threshold
+          {formatLimit(limit)} review setting for one sector
         </p>
       )}
     </div>

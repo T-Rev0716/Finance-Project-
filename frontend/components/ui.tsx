@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { Flag, ReviewStatus } from "@/lib/api";
-import { dueState, formatDay, formatPct, formatShare } from "@/lib/format";
+import { PRIORITY, dueState, formatDay, formatLimit, formatShare } from "@/lib/format";
 
 export const STATUS_LABELS: Record<ReviewStatus, string> = {
   open: "Open",
@@ -12,14 +12,14 @@ export const STATUS_LABELS: Record<ReviewStatus, string> = {
 
 const PILL = "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap";
 
-const SEVERITY = {
-  high: { className: "bg-high-soft text-high", label: "High priority" },
-  medium: { className: "bg-medium-soft text-medium", label: "Medium priority" },
-  info: { className: "bg-info-soft text-info", label: "For information" },
-} satisfies Record<Flag["severity"], { className: string; label: string }>;
+const PRIORITY_CLASS: Record<Flag["severity"], string> = {
+  high: "bg-high-soft text-high",
+  medium: "bg-medium-soft text-medium",
+  info: "bg-info-soft text-info",
+};
 
-export function SeverityPill({ severity }: { severity: Flag["severity"] }) {
-  return <span className={`${PILL} ${SEVERITY[severity].className}`}>{SEVERITY[severity].label}</span>;
+export function PriorityPill({ severity }: { severity: Flag["severity"] }) {
+  return <span className={`${PILL} ${PRIORITY_CLASS[severity]}`}>{PRIORITY[severity]}</span>;
 }
 
 export function SetAsidePill() {
@@ -63,7 +63,7 @@ export function Loading({ children }: { children: ReactNode }) {
 }
 
 /**
- * A weight measured against its review threshold on a fixed 0–100% scale, so every
+ * A weight measured against its review setting on a fixed 0–100% scale, so every
  * gauge on the page can be compared by eye. Colour is backed by the wording beside it.
  */
 export function ThresholdGauge({
@@ -84,7 +84,7 @@ export function ThresholdGauge({
   return (
     <div
       role="img"
-      aria-label={`${formatShare(measured, limit)}${highest > measured ? ` to ${formatShare(highest, limit)}` : ""} measured, ${formatPct(limit)} review threshold`}
+      aria-label={`${formatShare(measured, limit)}${highest > measured ? ` to ${formatShare(highest, limit)}` : ""} measured, ${formatLimit(limit)} review setting`}
       className="relative h-7"
     >
       <div

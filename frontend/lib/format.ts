@@ -1,3 +1,5 @@
+import type { Flag } from "./api";
+
 export function formatMoney(value: number, cents = false): string {
   return value.toLocaleString("en-US", {
     style: "currency",
@@ -13,6 +15,11 @@ export function signedMoney(value: number, cents = false): string {
 
 export function formatPct(value: number, digits = 1): string {
   return `${value.toFixed(digits)}%`;
+}
+
+/** A limit as it was set, never rounded: 20%, 12.5%. */
+export function formatLimit(pct: number): string {
+  return `${Number(pct.toFixed(2))}%`;
 }
 
 /** A share beside its limit: one decimal, or two when one decimal would make them look equal. */
@@ -78,6 +85,13 @@ const EVIDENCE_LABELS: Record<string, string> = {
   sectors: "Sector labels",
   unclassified_market_value: "Value under these labels",
   undecided_checks: "Checks left undecided",
+};
+
+/** A finding's severity in words. It says when to look at a finding, not how bad it is. */
+export const PRIORITY: Record<Flag["severity"], string> = {
+  high: "High priority",
+  medium: "Medium priority",
+  info: "For information",
 };
 
 /** Where a holding's type (Company, Fund) comes from. */

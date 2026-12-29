@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import ENGINE_VERSION, risk
+from .review_settings import BEFORE_THEY_WERE_STORED
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "advisorlens.db"
 
@@ -338,6 +339,7 @@ def _in_force(conn: sqlite3.Connection, analysis_id: int) -> dict | None:
     analysis = dict(row)
     for key in ("summary", "flags", "warnings"):
         analysis[key] = json.loads(analysis.pop(f"{key}_json"))
+    analysis["summary"].setdefault("review_settings", BEFORE_THEY_WERE_STORED.to_dict())
     household = conn.execute(
         """SELECT h.household_id, h.version, h.linked_at, v.profile_json FROM analysis_households h
            JOIN household_versions v ON v.household_id = h.household_id AND v.version = h.version

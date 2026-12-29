@@ -1,7 +1,7 @@
 """Deterministic portfolio review rules.
 
 Each rule returns zero or more Flags. Every flag carries:
-- rule_id and the exact threshold that was applied,
+- rule_id and the exact threshold that was applied (see review_settings.py),
 - evidence: the uploaded-data values that triggered it,
 so every finding traces back to the CSV and a deterministic rule.
 
@@ -20,13 +20,8 @@ from .classification import (
 )
 from .ingestion import Portfolio
 from .limits import Measured, dollars, exceeds, pct_text, percent, share_text, shown
+from .review_settings import REVIEW_SETTINGS, ReviewSettings
 from .wording import listed, quoted, usual
-
-# Thresholds, in percent of total portfolio market value.
-SINGLE_HOLDING_MAX_PCT = 20.0
-SECTOR_MAX_PCT = 35.0
-CASH_DRAG_MIN_PCT = 10.0
-CONSERVATIVE_EQUITY_MAX_PCT = 60.0
 
 
 @dataclass
@@ -58,9 +53,9 @@ def _asset_class(by_class: Iterable[tuple[str, int]], wanted: str, limit: float)
     return Measured(*bounds(by_class, wanted), sum(cents for _, cents in by_class), limit)
 
 
-def equity_share(by_class: Iterable[tuple[str, int]]) -> Measured:
+def equity_share(by_class: Iterable[tuple[str, int]], settings: ReviewSettings) -> Measured:
     """Stocks beside the limit used for a Conservative answer."""
-    return _asset_class(by_class, EQUITY, CONSERVATIVE_EQUITY_MAX_PCT)
+    return _asset_class(by_class, EQUITY, settings.conservative_equity_max_pct)
 
 
 def _largest_first(rows, column: str) -> list[tuple]:
@@ -112,12 +107,12 @@ def _weight(share: Measured) -> dict:
             **({} if share.above_by is None else {"above_by": share.above_by})}
 
 
-def rule_single_holding_concentration(portfolio: Portfolio) -> list[Flag]:
-    """Any one company above 20% of total portfolio value. A fund holds many, so it is left out."""
+def rule_single_holding_concentration(portfolio: Portfolio, settings: ReviewSettings) -> list[Flag]:
+    """Any one company above its limit. A fund holds many, so it is left out."""
     total, flags = _cents(portfolio.holdings), []
     for ticker, rows in _companies(portfolio)[0]:
         value, row = _cents(rows), rows.iloc[0]
-        share = Measured(value, value, total, SINGLE_HOLDING_MAX_PCT)
+        share = Measured(value, value, total, settings.single_company_max_pct)
         if not share.exceeded:
             break
         name, asset_class = usual(zip(rows["ticker"], rows["security_name"]))[ticker], str(row["asset_class"])
@@ -132,7 +127,7 @@ def rule_single_holding_concentration(portfolio: Portfolio) -> list[Flag]:
                     f"{share.above} the {share.limit} review threshold for one {_one(rows)}. "
                     "This may indicate concentration risk; consider reviewing position sizing with the client."
                 ),
-                threshold=f"single company or issuer > {pct_text(SINGLE_HOLDING_MAX_PCT)} of portfolio",
+                threshold=f"single company or issuer > {share.limit} of portfolio",
                 evidence={
                     "ticker": ticker,
                     "security_name": name,
@@ -146,13 +141,13 @@ def rule_single_holding_concentration(portfolio: Portfolio) -> list[Flag]:
     return flags
 
 
-def rule_sector_concentration(portfolio: Portfolio) -> list[Flag]:
-    """Any recognised sector above 35% of total portfolio value."""
+def rule_sector_concentration(portfolio: Portfolio, settings: ReviewSettings) -> list[Flag]:
+    """Any recognized sector above its limit."""
     total, flags = _cents(portfolio.holdings), []
     sectors, broad, unknown = _sectors(portfolio)
     for name, rows in sectors:
         value, sector, labels = _cents(rows), _sector_name(name, rows), sorted(rows["sector"].unique().tolist())
-        share = Measured(value, value + _cents(unknown), total, SECTOR_MAX_PCT)
+        share = Measured(value, value + _cents(unknown), total, settings.sector_max_pct)
         if not share.exceeded:
             break
         further = (f"A further {share_text(_cents(broad), total)} is in {_not_broken_down(broad)} this file does not break down. "
@@ -167,7 +162,7 @@ def rule_sector_concentration(portfolio: Portfolio) -> list[Flag]:
                     f"review threshold. {further}This may indicate sector concentration; consider evaluating "
                     "diversification across sectors."
                 ),
-                threshold=f"recognized sector > {pct_text(SECTOR_MAX_PCT)} of portfolio",
+                threshold=f"recognized sector > {share.limit} of portfolio",
                 evidence={
                     "sector": sector,
                     **({"sector_labels": labels} if len(labels) > 1 else {}),
@@ -182,9 +177,9 @@ def rule_sector_concentration(portfolio: Portfolio) -> list[Flag]:
     return flags
 
 
-def rule_cash_drag(portfolio: Portfolio) -> list[Flag]:
-    """Cash above 10% of total portfolio value."""
-    cash = _asset_class(_by_class(portfolio), CASH, CASH_DRAG_MIN_PCT)
+def rule_cash_drag(portfolio: Portfolio, settings: ReviewSettings) -> list[Flag]:
+    """Cash above its limit."""
+    cash = _asset_class(_by_class(portfolio), CASH, settings.cash_max_pct)
     if not cash.exceeded:
         return []
     return [
@@ -206,14 +201,14 @@ def rule_cash_drag(portfolio: Portfolio) -> list[Flag]:
     ]
 
 
-def rule_risk_tolerance_mismatch(portfolio: Portfolio) -> list[Flag]:
+def rule_risk_tolerance_mismatch(portfolio: Portfolio, settings: ReviewSettings) -> list[Flag]:
     """Conservative risk tolerance combined with a high equity allocation.
 
     A file whose rows give several answers is settled by the advisor, not here. See risk.py.
     """
     if portfolio.risk_tolerance != "Conservative":
         return []
-    return equity_mismatch(equity_share(_by_class(portfolio)))
+    return equity_mismatch(equity_share(_by_class(portfolio), settings))
 
 
 def equity_mismatch(equity: Measured) -> list[Flag]:
@@ -243,8 +238,8 @@ def equity_mismatch(equity: Measured) -> list[Flag]:
     ]
 
 
-def rule_taxable_unrealized_loss(portfolio: Portfolio) -> list[Flag]:
-    """Unrealized losses held in taxable accounts only.
+def rule_taxable_unrealized_loss(portfolio: Portfolio, _settings: ReviewSettings) -> list[Flag]:
+    """Unrealized losses held in taxable accounts only. This rule has no limit.
 
     Compliance guardrail: retirement accounts are explicitly excluded —
     realized losses inside tax-advantaged accounts are not deductible, so
@@ -290,11 +285,11 @@ def _range(check: dict) -> str:
 _MEASURE = {"concentration_sector": "the largest sector", "cash_drag": "cash", "risk_tolerance_mismatch": "equity"}
 
 
-def rule_classification_needed(portfolio: Portfolio) -> list[Flag]:
+def rule_classification_needed(portfolio: Portfolio, settings: ReviewSettings) -> list[Flag]:
     """One finding for every label that leaves a check undecided."""
     df = portfolio.holdings
     return labels_to_confirm(df[["ticker", "asset_class", "sector", "market_value_cents"]].to_dict("records"),
-                             run_checks(portfolio))
+                             run_checks(portfolio, settings))
 
 
 def labels_to_confirm(holdings: list[dict], checks: list[dict]) -> list[Flag]:
@@ -376,20 +371,20 @@ def _weight_check(rule_id: str, name: str, subject: str | None, share: Measured,
     }
 
 
-def _company_check(portfolio: Portfolio) -> dict:
+def _company_check(portfolio: Portfolio, limit: float) -> dict:
     total, (companies, funds) = _cents(portfolio.holdings), _companies(portfolio)
     subject, rows = companies[0] if companies else (None, portfolio.holdings[:0])
     notes = [f"{share_text(_cents(funds), total)} is in funds, which this check leaves out."] if _cents(funds) else []
     if assumed := [(ticker, _one(r)) for i, (ticker, r) in enumerate(companies) if r["type_source"].iloc[0] == "assumed"
-                   and (i == 0 or exceeds(_cents(r), total, SINGLE_HOLDING_MAX_PCT))]:
+                   and (i == 0 or exceeds(_cents(r), total, limit))]:
         kind = "one company" if {one for _, one in assumed} == {"company"} else "a single holding"
         notes.append(f"The file does not give a type for {listed(ticker for ticker, _ in assumed)}, so "
                      f"{'it is' if len(assumed) == 1 else 'each is'} read as {kind}.")
     return _weight_check("concentration_single_holding", f"Largest single {_one(rows) if companies else 'company'}", subject,
-                         Measured(_cents(rows), _cents(rows), total, SINGLE_HOLDING_MAX_PCT), " ".join(notes))
+                         Measured(_cents(rows), _cents(rows), total, limit), " ".join(notes))
 
 
-def _sector_check(portfolio: Portfolio) -> dict:
+def _sector_check(portfolio: Portfolio, limit: float) -> dict:
     total, (sectors, broad, unknown) = _cents(portfolio.holdings), _sectors(portfolio)
     name, rows = sectors[0] if sectors else (None, portfolio.holdings[:0])
     largest = _cents(rows)
@@ -397,7 +392,7 @@ def _sector_check(portfolio: Portfolio) -> dict:
             if _cents(broad) else "")
     # Whatever the unknown labels stand for, no sector can be larger than the largest known one plus all of them.
     return _weight_check("concentration_sector", "Largest sector", name and _sector_name(name, rows),
-                         Measured(largest, largest + _cents(unknown), total, SECTOR_MAX_PCT), note)
+                         Measured(largest, largest + _cents(unknown), total, limit), note)
 
 
 def equity_check(equity: Measured, answers: Collection[str]) -> dict:
@@ -412,7 +407,7 @@ def equity_check(equity: Measured, answers: Collection[str]) -> dict:
                     "note": "This threshold is only for a Conservative answer, which is still to be confirmed."}
 
 
-def run_checks(portfolio: Portfolio) -> list[dict]:
+def run_checks(portfolio: Portfolio, settings: ReviewSettings = REVIEW_SETTINGS) -> list[dict]:
     """The outcome of every rule, including the ones that did not raise a finding.
 
     A finding list alone cannot distinguish "checked and within the threshold" from
@@ -426,10 +421,10 @@ def run_checks(portfolio: Portfolio) -> list[dict]:
     df, by_class = portfolio.holdings, _by_class(portfolio)
     losses = df.loc[(~df["is_retirement_account"]) & (df["unrealized_gain_loss_cents"] < 0), "unrealized_gain_loss_cents"]
     return [
-        _company_check(portfolio),
-        _sector_check(portfolio),
-        _weight_check("cash_drag", "Cash allocation", CASH, _asset_class(by_class, CASH, CASH_DRAG_MIN_PCT)),
-        equity_check(equity_share(by_class), [a["answer"] for a in portfolio.risk_answers]),
+        _company_check(portfolio, settings.single_company_max_pct),
+        _sector_check(portfolio, settings.sector_max_pct),
+        _weight_check("cash_drag", "Cash allocation", CASH, _asset_class(by_class, CASH, settings.cash_max_pct)),
+        equity_check(equity_share(by_class, settings), [a["answer"] for a in portfolio.risk_answers]),
         {
             "rule_id": "tax_review_taxable_loss",
             "name": "Unrealized losses in taxable accounts",
@@ -450,11 +445,11 @@ def position(flag: dict) -> tuple:
             json.dumps(flag["evidence"], sort_keys=True))
 
 
-def run_rules(portfolio: Portfolio) -> list[Flag]:
+def run_rules(portfolio: Portfolio, settings: ReviewSettings = REVIEW_SETTINGS) -> list[Flag]:
     """Run every rule and enforce the compliance language guard on the output."""
     flags: list[Flag] = []
     for rule in ALL_RULES:
-        flags.extend(rule(portfolio))
+        flags.extend(rule(portfolio, settings))
     flags.sort(key=lambda f: position(vars(f)))
     compliance.assert_compliant_flags(flags)
     return flags

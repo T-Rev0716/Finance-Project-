@@ -1,0 +1,7 @@
+ticker,security_name,asset_class,sector,shares,market_value,cost_basis,account_type,risk_tolerance,client_goal
+MMM,Mercer Motors,Equity,Technology,1,17000,16000,Taxable,Conservative,Growth
+NNN,Norwood Labs,Equity,Technology,1,15000,14000,Taxable,Conservative,Growth
+PPP,Pine Foods,Equity,Consumer Staples,1,12000,11000,Taxable,Conservative,Growth
+QQQQ,Quarry Health,Equity,Healthcare,1,11000,10500,Taxable,Conservative,Growth
+BBB,Broad Bond Fund,Fixed Income,Bond,1,38000,37000,Taxable,Conservative,Growth
+CCC,Sweep Account,Cash,Cash,1,7000,7000,Taxable,Conservative,Growth

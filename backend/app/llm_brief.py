@@ -27,6 +27,7 @@ import re
 
 from . import compliance, risk
 from .brief import _DISCUSSION_QUESTIONS, _FOLLOW_UPS, _deterministic_brief, _talking_point
+from .review_settings import used_by
 
 PROMPT_VERSION = "brief-prompt-v4"
 
@@ -317,7 +318,8 @@ def generate_llm_sections(analysis: dict, provider) -> dict:
     drafted = iter(payload["key_review_items"])
     sections = dict(base)
     sections["executive_summary"] = payload["executive_summary"]
-    sections["advisor_talking_points"] = [*map(_talking_point, own), *payload["advisor_talking_points"]]
+    sections["advisor_talking_points"] = [
+        *(_talking_point(flag, used_by(analysis["summary"])) for flag in own), *payload["advisor_talking_points"]]
     sections["client_discussion_questions"] = [
         *(_DISCUSSION_QUESTIONS[flag["rule_id"]] for flag in own), *payload["client_discussion_questions"]]
     sections["follow_up_items"] = [*(_FOLLOW_UPS[flag["rule_id"]] for flag in own), *payload["follow_up_items"]]

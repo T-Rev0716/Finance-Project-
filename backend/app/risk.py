@@ -15,6 +15,7 @@ from datetime import date
 from . import rules
 from .ingestion import RISK_ANSWERS, TO_CONFIRM
 from .limits import Measured, shown, to_cents
+from .review_settings import used_by
 from .wording import counted, listed, written_day
 
 CONFLICT, MISMATCH, LABEL = "risk_answer_conflict", "risk_tolerance_mismatch", "classification_needed"
@@ -105,7 +106,8 @@ def in_force(analysis: dict, household: dict | None, review: dict | None) -> dic
 def _apply(analysis_id: int, summary: dict, findings: list[dict], state: dict, given: list[str],
            confirmed: str | None) -> tuple[dict, list[dict]]:
     """The equity check, and every finding that depends on it, for the answers still possible."""
-    equity = rules.equity_share((a["name"], to_cents(a["market_value"])[0]) for a in summary["asset_allocation"])
+    by_class = [(a["name"], to_cents(a["market_value"])[0]) for a in summary["asset_allocation"]]
+    equity = rules.equity_share(by_class, used_by(summary))
     check = rules.equity_check(equity, state["possible"])
     checks = [check if c["rule_id"] == MISMATCH else c for c in summary.get("rule_checks", [check])]
     if "rule_checks" in summary:  # Older records have none.

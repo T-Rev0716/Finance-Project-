@@ -1,5 +1,5 @@
 import type { RuleCheck } from "@/lib/api";
-import { formatMoney, formatPct, formatShare } from "@/lib/format";
+import { formatLimit, formatMoney, formatShare } from "@/lib/format";
 
 import { ThresholdGauge } from "./ui";
 
@@ -25,7 +25,7 @@ export default function RuleChecks({ checks, riskTolerance }: { checks: RuleChec
         </h2>
         <p className="flex items-center gap-2 text-xs text-muted">
           <span aria-hidden="true" className="inline-block h-3.5 border-l-2 border-dashed border-ink" />
-          Review threshold, on a 0–100% scale of portfolio value
+          Review setting, on a 0–100% scale of portfolio value
         </p>
       </div>
       <ul className="mt-4 divide-y divide-line">
@@ -68,7 +68,7 @@ export default function RuleChecks({ checks, riskTolerance }: { checks: RuleChec
               {"measured_pct" in check && (
                 <span className="font-medium">
                   {formatShare(check.measured_pct, check.threshold_pct)}
-                  {check.highest_pct !== undefined && ` to ${formatShare(check.highest_pct, check.threshold_pct)}`} <span className="ml-1 font-normal text-muted">limit {formatPct(check.threshold_pct, 0)}</span>
+                  {check.highest_pct !== undefined && ` to ${formatShare(check.highest_pct, check.threshold_pct)}`} <span className="ml-1 font-normal text-muted">limit {formatLimit(check.threshold_pct)}</span>
                 </span>
               )}
               <span className={`block text-xs font-medium ${outcome.className}`}>
@@ -80,6 +80,9 @@ export default function RuleChecks({ checks, riskTolerance }: { checks: RuleChec
           );
         })}
       </ul>
+      <p className="mt-3 text-xs text-muted">
+        The limits are AdvisorLens review settings. They prompt a conversation and are not rules of finance.
+      </p>
     </section>
   );
 }

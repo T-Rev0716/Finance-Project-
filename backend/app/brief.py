@@ -17,6 +17,8 @@ from datetime import datetime, timezone
 from . import ENGINE_VERSION, compliance, risk
 from .classification import FUND, NOT_BROKEN_DOWN, OUTSIDE, UNCLASSIFIED
 from .ingestion import TO_CONFIRM
+from .limits import pct_text
+from .review_settings import ReviewSettings, used_by
 from .wording import listed, quoted, written_day
 
 DEFAULT_GENERATOR = "deterministic-v1"
@@ -72,18 +74,20 @@ def _above(evidence: dict) -> str:
     return "above" if evidence.get("above_by") is None else f"{_money(evidence['above_by'])} above"
 
 
-def _talking_point(flag: dict) -> str:
+def _talking_point(flag: dict, settings: ReviewSettings) -> str:
     ev = flag["evidence"]
     rule_id = flag["rule_id"]
     if rule_id == "concentration_single_holding":
         return (
             f"Review position sizing for {ev['security_name']} ({ev['ticker']}), which represents "
-            f"{ev['weight_pct']}% of portfolio value, {_above(ev)} the 20% review threshold."
+            f"{ev['weight_pct']}% of portfolio value, {_above(ev)} the "
+            f"{pct_text(settings.single_company_max_pct)} review threshold."
         )
     if rule_id == "concentration_sector":
         return (
             f"Evaluate diversification across sectors: {ev['sector']} represents "
-            f"{ev['weight_pct']}% of portfolio value, {_above(ev)} the 35% review threshold."
+            f"{ev['weight_pct']}% of portfolio value, {_above(ev)} the "
+            f"{pct_text(settings.sector_max_pct)} review threshold."
         )
     if rule_id == "cash_drag":
         return (
@@ -151,7 +155,8 @@ _FOLLOW_UPS = {
     risk.CONFLICT: "Record which risk answer applies, and why, before preparing a client report.",
 }
 
-_SEVERITY_LABEL = {"high": "high", "medium": "medium", "info": "informational"}
+# How a finding's severity is written: as a review priority, which says when to look at it, not how bad it is.
+PRIORITY = {"high": "High priority", "medium": "Medium priority", "info": "For information"}
 
 
 def _reading_notes(summary: dict) -> list[str]:
@@ -221,7 +226,7 @@ def _deterministic_brief(analysis: dict) -> dict:
     for flag in flags:
         by_severity[flag["severity"]] = by_severity.get(flag["severity"], 0) + 1
     severity_text = ", ".join(
-        f"{by_severity[sev]} {label}" for sev, label in _SEVERITY_LABEL.items() if sev in by_severity
+        f"{by_severity[sev]} {label.lower()}" for sev, label in PRIORITY.items() if sev in by_severity
     )
     items = "review item" if len(flags) == 1 else "review items"
 
@@ -270,7 +275,8 @@ def _deterministic_brief(analysis: dict) -> dict:
         if f["rule_id"] not in fired_rule_ids:
             fired_rule_ids.append(f["rule_id"])
 
-    talking_points = [_talking_point(f) for f in flags] or [
+    settings = used_by(summary)
+    talking_points = [_talking_point(f, settings) for f in flags] or [
         "Review the portfolio snapshot with the client and confirm it still reflects their goals."
     ]
 
@@ -297,8 +303,8 @@ def _deterministic_brief(analysis: dict) -> dict:
         "Percentages are computed against total portfolio market value as reported in the file.",
         *([note] if (note := _risk_note(analysis)) else []),
         *_reading_notes(summary),
-        "Review thresholds: single holding > 20%, sector > 35%, cash > 10%, "
-        "Conservative profile equity > 60%, unrealized loss in a taxable account.",
+        f"Review settings: {settings.in_words()}. AdvisorLens chose them to prompt a conversation. They are not "
+        "rules of finance.",
         "Tax review considerations are limited to taxable accounts; retirement accounts are "
         "excluded by a compliance guardrail.",
     ]
@@ -507,9 +513,9 @@ def brief_to_markdown(brief: dict) -> str:
             if i > 0:
                 lines.append("")
             lines += [
-                f"### [{item['severity'].upper()}] {item['title']}",
+                f"### {item['title']}",
                 "",
-                f"*Rule: `{item['rule_id']}`*",
+                f"*{PRIORITY[item['severity']]} · Rule: `{item['rule_id']}`*",
                 "",
                 item["message"],
             ]
@@ -528,7 +534,7 @@ def brief_to_markdown(brief: dict) -> str:
     if s["evidence_table"]:
         for row in s["evidence_table"]:
             lines += [
-                f"**`{row['rule_id']}`** · severity: {row['severity']} · "
+                f"**`{row['rule_id']}`** · {PRIORITY[row['severity']].lower()} · "
                 f"threshold: {row['threshold']}",
                 "",
             ]
@@ -680,9 +686,8 @@ def brief_to_html(brief: dict) -> str:
         for item in s["key_review_items"]:
             parts += [
                 f"<div class='review-item sev-{_esc(item['severity'])}'>",
-                f"<h3><span class='severity-label-{_esc(item['severity'])}'>"
-                f"[{_esc(item['severity'].upper())}]</span> {_esc(item['title'])} "
-                f"<code>{_esc(item['rule_id'])}</code></h3>",
+                f"<h3>{_esc(item['title'])} <span class='severity-label-{_esc(item['severity'])}'>"
+                f"{PRIORITY[item['severity']]}</span> <code>{_esc(item['rule_id'])}</code></h3>",
                 f"<p>{_esc(item['message'])}</p>",
                 "</div>",
             ]
@@ -702,7 +707,7 @@ def brief_to_html(brief: dict) -> str:
             )
             parts += [
                 "<div class='evidence-item'>",
-                f"<h4><code>{_esc(row['rule_id'])}</code> · severity: {_esc(row['severity'])} · "
+                f"<h4><code>{_esc(row['rule_id'])}</code> · {PRIORITY[row['severity']].lower()} · "
                 f"threshold: {_esc(row['threshold'])}</h4>",
                 f"<ul>{evidence_items}</ul>",
                 "</div>",

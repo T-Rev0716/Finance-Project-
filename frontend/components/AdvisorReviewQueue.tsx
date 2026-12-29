@@ -7,7 +7,7 @@ import { describeEvidence, findingMeasure, formatDateTime, formatDay, formatPct,
 import { isUnsaved, useUnsaved } from "@/lib/unsaved";
 
 import RiskAnswers from "./RiskAnswers";
-import { Alert, DuePill, EmptyState, Loading, STATUS_LABELS, SetAsidePill, SeverityPill, StatusPill, ThresholdGauge } from "./ui";
+import { Alert, DuePill, EmptyState, Loading, STATUS_LABELS, PriorityPill, SetAsidePill, StatusPill, ThresholdGauge } from "./ui";
 
 const RISK_CONFLICT = "risk_answer_conflict";
 
@@ -219,7 +219,7 @@ function FindingCard({ result, item, onSaved }: { result: AnalysisResult; item: 
     <article className="min-w-0 py-6" aria-labelledby={`${prefix}-title`}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 id={`${prefix}-title`} className="mr-1 font-semibold">{item.flag.title}</h3>
-        {item.set_aside ? <SetAsidePill /> : <SeverityPill severity={item.flag.severity} />}
+        {item.set_aside ? <SetAsidePill /> : <PriorityPill severity={item.flag.severity} />}
         <StatusPill status={item.status} />
         {item.due_date && item.status === "follow_up" && <DuePill day={item.due_date} />}
       </div>

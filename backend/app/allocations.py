@@ -22,9 +22,10 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import db, rules
+from . import db
 from .classification import CASH, EQUITY, bounds, tidy_label
 from .limits import Measured, dollars, percent, to_cents
+from .review_settings import used_by
 
 WHOLE_FILE = "all"
 HUNDRED = Decimal(100)
@@ -137,15 +138,14 @@ def compute(analysis: dict, request: ComparisonInput) -> dict:
             "difference_pp": _two_places(percent(change, total)), "difference_value": _two_places(dollars(change)),
         })
 
-    # The review thresholds are defined for the whole file, not for a single account type.
-    thresholds = []
+    # The review settings are defined for the whole file, not for a single account type.
+    thresholds, settings = [], used_by(analysis["summary"])
     if request.scope == WHOLE_FILE:
-        thresholds.append(_threshold("cash_drag", "Cash", rules.CASH_DRAG_MIN_PCT,
-                                     CASH, current, total, targets))
+        thresholds.append(_threshold("cash_drag", "Cash", settings.cash_max_pct, CASH, current, total, targets))
         if "Conservative" in (possible := analysis["risk"]["possible"]):
             label = "Equity (Conservative profile)" if len(possible) == 1 else "Equity, if Conservative applies"
-            thresholds.append(_threshold("risk_tolerance_mismatch", label,
-                                         rules.CONSERVATIVE_EQUITY_MAX_PCT, EQUITY, current, total, targets))
+            thresholds.append(_threshold("risk_tolerance_mismatch", label, settings.conservative_equity_max_pct,
+                                         EQUITY, current, total, targets))
     return {
         "analysis_id": analysis["id"], "scope": request.scope, "scope_value": _two_places(dollars(total)),
         "holdings_in_scope": len(holdings), "available_scopes": accounts, "rows": rows,

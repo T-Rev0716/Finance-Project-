@@ -14,8 +14,9 @@ calculates the difference and records it. It never proposes a target or names a 
 - *Reallocated value* is half the sum of absolute dollar changes, because each dollar leaving
   one class arrives in another.
 - For the whole file, the result says whether cash (and equity, for a Conservative profile) is
-  above its review threshold today and at the target. Thresholds come from `rules.py`. They
-  are defined for a whole portfolio, so an account-type comparison omits them.
+  above its review setting today and at the target. It uses the settings saved with the analysis
+  (`review_settings.py`). They are defined for a whole portfolio, so an account-type comparison
+  omits them.
 
 It excludes taxes, transaction costs, account limits and market movement since the file was
 prepared, and says so next to every result.

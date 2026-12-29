@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from functools import partial
 from urllib.request import urlopen
 
 from playwright.sync_api import sync_playwright, expect
@@ -147,7 +148,8 @@ with tempfile.TemporaryDirectory() as temporary:
             pdf = api.get(f'/analyses/{aid}/brief/pdf')
             assert pdf.status == 200 and pdf.body().startswith(b'%PDF')
             (OUT/'result.json').write_text(json.dumps({'status':'passed','checks':['save','reload','resolve-note-required','history','stale-update-conflict','mobile-overflow','no-page-errors','pdf-export']}))
-            for name, check in [('household', verify_households), ('report', verify_client_report), ('workspace', verify_workspace)]:
+            for name, check in [('household', verify_households), ('report', verify_client_report),
+                                ('workspace', partial(verify_workspace, db_path=backend.db_path))]:
                 try:
                     check(page, OUT)
                 except Exception:

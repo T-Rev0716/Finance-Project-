@@ -4,6 +4,7 @@ from pathlib import Path
 
 from . import ENGINE_VERSION, analytics, db, rules
 from .ingestion import load_portfolio
+from .review_settings import REVIEW_SETTINGS, ReviewSettings
 
 DISCLAIMER = (
     "Prepared for advisor review using synthetic data and deterministic rules only. "
@@ -12,12 +13,14 @@ DISCLAIMER = (
 )
 
 
-def analyze_csv(csv_bytes: bytes, source_name: str, db_path: Path | str) -> dict:
-    """Run the full pipeline on raw CSV bytes and persist the result."""
+def analyze_csv(csv_bytes: bytes, source_name: str, db_path: Path | str,
+                settings: ReviewSettings = REVIEW_SETTINGS) -> dict:
+    """Run the full pipeline on raw CSV bytes and persist the result, with the settings it used."""
     portfolio = load_portfolio(csv_bytes, source_name=source_name)
     summary = analytics.build_summary(portfolio)
-    summary["rule_checks"] = rules.run_checks(portfolio)
-    flags = [f.to_dict() for f in rules.run_rules(portfolio)]
+    summary["review_settings"] = settings.to_dict()
+    summary["rule_checks"] = rules.run_checks(portfolio, settings)
+    flags = [f.to_dict() for f in rules.run_rules(portfolio, settings)]
 
     sha = db.file_sha256(csv_bytes)
     analysis_id = db.save_analysis(

@@ -99,6 +99,14 @@ export interface AuditEvent {
   created_at: string;
 }
 
+/** The limits an analysis was made with, in percent of total portfolio value. */
+export interface ReviewSettings {
+  single_company_max_pct: number;
+  sector_max_pct: number;
+  cash_max_pct: number;
+  conservative_equity_max_pct: number;
+}
+
 export interface PortfolioSummary {
   total_market_value: number;
   total_cost_basis: number;
@@ -110,6 +118,7 @@ export interface PortfolioSummary {
   account_type_allocation: AllocationItem[];
   top_holdings: TopHolding[];
   holdings: Holding[];
+  review_settings: ReviewSettings;
   /** Absent on analyses saved before engine 0.2.0. */
   rule_checks?: RuleCheck[];
 }
@@ -187,7 +196,7 @@ export interface BriefSections {
   follow_up_items: string[];
   evidence_table: {
     rule_id: string;
-    severity: string;
+    severity: Flag["severity"];
     threshold: string;
     evidence: Record<string, unknown>;
   }[];

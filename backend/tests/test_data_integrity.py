@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from app import main
 from app.analytics import build_summary
 from app.ingestion import IngestionError, load_portfolio
+from app.review_settings import REVIEW_SETTINGS
 from app.rules import rule_single_holding_concentration
 from tests.conftest import api_client, make_csv
 
@@ -31,7 +32,7 @@ def test_same_security_aggregates_despite_name_and_case():
         'AAPL,APPLE INC.,Equity,Technology,10,12000,11000,Roth IRA,Moderate,Growth',
         'CASH,Cash,Cash,Cash,76000,76000,76000,Taxable,Moderate,Growth',
     ]))
-    flags = rule_single_holding_concentration(portfolio)
+    flags = rule_single_holding_concentration(portfolio, REVIEW_SETTINGS)
     assert len(flags) == 1
     assert flags[0].evidence['ticker'] == 'AAPL'
     assert flags[0].evidence['weight_pct'] == 24
@@ -76,7 +77,7 @@ def test_sector_case_does_not_split_exposure():
         'MSFT,Microsoft,Equity,technology,1,200,90,Taxable,Moderate,Growth',
         'CASH,Cash,Cash,Cash,600,600,600,Taxable,Moderate,Growth',
     ]))
-    flags = rule_sector_concentration(portfolio)
+    flags = rule_sector_concentration(portfolio, REVIEW_SETTINGS)
     assert len(flags) == 1
     assert flags[0].evidence['weight_pct'] == 40
 

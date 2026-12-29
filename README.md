@@ -51,8 +51,12 @@ narrative language only and requires no API keys unless explicitly enabled.
 backend/
   app/
     ingestion.py    # CSV parsing + validation (schema, numerics, enums)
+    classification.py  # what an asset class or sector label counts as, and when a label cannot tell
     analytics.py    # total value, asset/sector allocation, top holdings, unrealized G/L
+    review_settings.py # the four limits, in one record saved with each analysis
+    limits.py       # the only comparison of an amount with a limit, in whole cents
     rules.py        # deterministic review rules -> Flags with evidence, plus every check's outcome
+    risk.py         # the client's risk answer when the file and the household disagree
     reviews.py      # decisions, notes, follow-up dates, revision history, worklist
     allocations.py  # current-versus-target comparison (exact Decimal arithmetic)
     households.py   # versioned household profiles and cash flow
@@ -86,13 +90,18 @@ ticker,security_name,asset_class,sector,shares,market_value,cost_basis,account_t
 
 ## Five advisor review rules plus one compliance guardrail
 
-| rule_id                        | Trigger                                              | Severity |
-|--------------------------------|------------------------------------------------------|----------|
-| `concentration_single_holding` | Any single non-cash holding > 20% of portfolio       | high     |
-| `concentration_sector`         | Any non-cash sector > 35% of portfolio               | medium   |
-| `cash_drag`                    | Cash > 10% of portfolio                              | medium   |
-| `risk_tolerance_mismatch`      | Conservative profile with equity > 60% of portfolio  | high     |
-| `tax_review_taxable_loss`      | Unrealized loss in a **taxable** account (surfaced as a "tax-related review consideration") | info |
+| rule_id                        | Raised by                                                        | Review setting | Review priority |
+|--------------------------------|------------------------------------------------------------------|----------------|-----------------|
+| `concentration_single_holding` | One company above its share of the portfolio (funds are left out) | 20%            | high            |
+| `concentration_sector`         | One recognized sector above its share of the portfolio           | 35%            | medium          |
+| `cash_drag`                    | Cash above its share of the portfolio                            | 10%            | medium          |
+| `risk_tolerance_mismatch`      | Stocks above their share, for a Conservative answer              | 60%            | high            |
+| `tax_review_taxable_loss`      | Any unrealized loss in a **taxable** account (surfaced as a "tax-related review consideration") | none | for information |
+
+The four numbers are AdvisorLens review settings. They prompt a conversation and are not rules of
+finance. They live in one record, `backend/app/review_settings.py`. Each analysis stores the settings
+it was made with, and every page, brief and report reads them from there, so changing the record
+never changes an earlier analysis. A test keeps this table and the landing page in step with it.
 
 Two more findings ask for a decision instead of a discussion, because the app does not guess:
 `classification_needed` when a label in the file leaves a check undecided, and `risk_answer_conflict`

@@ -9,9 +9,9 @@ import {
   getBrief,
   regenerateBrief,
 } from "@/lib/api";
-import { describeEvidence, formatDateTime, formatMoney, profileText } from "@/lib/format";
+import { PRIORITY, describeEvidence, formatDateTime, formatMoney, profileText } from "@/lib/format";
 
-import { SeverityPill } from "./ui";
+import { PriorityPill } from "./ui";
 
 const FALLBACK_GENERATOR = "deterministic-fallback-after-llm-failure";
 
@@ -188,7 +188,7 @@ function BriefBody({ brief }: { brief: Brief }) {
               <li key={`${item.rule_id}-${i}`}>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{item.title}</span>
-                  <SeverityPill severity={item.severity} />
+                  <PriorityPill severity={item.severity} />
                   <code className="font-mono text-xs text-muted">{item.rule_id}</code>
                 </div>
                 <p className="mt-1 text-muted">{item.message}</p>
@@ -211,7 +211,7 @@ function BriefBody({ brief }: { brief: Brief }) {
               <li key={`${row.rule_id}-${i}`} className="rounded-md border p-3">
                 <p className="text-xs text-muted">
                   <code className="rounded bg-sunken px-1 font-mono">{row.rule_id}</code>{" "}
-                  · severity: {row.severity} · threshold: {row.threshold}
+                  · {PRIORITY[row.severity].toLowerCase()} · threshold: {row.threshold}
                 </p>
                 <dl className="mt-2 grid gap-x-8 gap-y-1 text-sm sm:grid-cols-2">
                   {describeEvidence(row.evidence).map((e) => (

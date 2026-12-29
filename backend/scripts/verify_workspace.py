@@ -1,18 +1,48 @@
-"""Workspace browser acceptance: links, drafts, follow-up dates, comparisons, import errors, theme.
+"""Workspace browser acceptance: links, drafts, follow-up dates, comparisons, import errors, review settings, theme.
 
 Called by verify_review_workflow.py last among the workflow checks, signed in.
 """
 import json
+import re
+import sys
 from datetime import date, timedelta
+from pathlib import Path
 
 from playwright.sync_api import expect
 
 from harness_api import APP_ORIGIN, SameSiteApi
 
+BACKEND = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BACKEND))
+from app import service  # noqa: E402
+from app.review_settings import ReviewSettings  # noqa: E402
+
 WIDTHS = {'desktop': 1360, 'mobile': 390}
+OLD_LIMIT = re.compile(r'(?<![\d.,$])(?:20|35|10|60)(?:\.0+)?\s?%')
 
 
-def verify_workspace(page, out):
+def verify_review_settings(page, db_path):
+    """Every page shows the limits saved with its analysis. This one was made with four other limits."""
+    file = BACKEND / 'tests' / 'data' / 'between_settings.csv'
+    aid = service.analyze_csv(file.read_bytes(), 'other-settings.csv', db_path, ReviewSettings(15, 30, 5, 50))['analysis_id']
+    expected = {
+        'review': ['limit 15%', 'limit 30%', 'limit 5%', 'limit 50%', 'above the 15.0% review threshold'],
+        'portfolio': ['30% review setting for one sector'],
+        'compare': ['Cash, 5% review setting: above it today', '50% review setting: above it today'],
+        'brief': ['one company above 15.0%, one sector above 30.0%, cash above 5.0%, and stocks above 50.0%'],
+    }
+    for tab, texts in expected.items():
+        page.goto(f'{APP_ORIGIN}/workspace?analysis={aid}&tab={tab}')
+        main = page.get_by_role('main')
+        if tab == 'brief':
+            main.get_by_role('button', name='Prepare brief').click()
+        for text in texts:
+            expect(main).to_contain_text(text)
+        spoken = main.locator('[aria-label]').evaluate_all("nodes => nodes.map(n => n.getAttribute('aria-label')).join(' ')")
+        assert not (old := OLD_LIMIT.findall(f'{main.inner_text()} {spoken}')), f'{tab} still shows {old}'
+
+
+def verify_workspace(page, out, db_path):
     api = SameSiteApi(page)
     page.set_viewport_size({'width': 1360, 'height': 900})
     page.goto(f'{APP_ORIGIN}/workspace')
@@ -102,6 +132,8 @@ def verify_workspace(page, out):
     page.reload()
     expect(page.get_by_role('region', name='Saved comparisons')).to_contain_text('Browser comparison')
 
+    verify_review_settings(page, db_path)
+
     # An unknown analysis explains itself instead of loading forever.
     page.goto(f'{APP_ORIGIN}/workspace?analysis=999999')
     expect(page.get_by_role('alert').filter(has_text='was not found')).to_be_visible()
@@ -132,5 +164,6 @@ def verify_workspace(page, out):
     (out / 'workspace-result.json').write_text(json.dumps({'status': 'passed', 'checks': [
         'import-problems-listed', 'upload', 'rule-check-outcomes', 'follow-up-date-and-worklist',
         'draft-survives-browsing', 'discard-needs-confirmation', 'tab-keyboard-back-refresh', 'holdings-search',
-        'comparison-blocked-until-100-percent', 'comparison-saved-from-server-figures', 'unknown-analysis-message',
+        'comparison-blocked-until-100-percent', 'comparison-saved-from-server-figures',
+        'pages-show-the-settings-of-their-analysis', 'unknown-analysis-message',
         'deep-link-through-sign-in', 'theme-persists', 'no-horizontal-overflow']}))

@@ -15,7 +15,7 @@ import {
   tidyLabel,
   toHundredths,
 } from "@/lib/comparisons";
-import { formatDateTime, formatMoney, signedMoney } from "@/lib/format";
+import { formatDateTime, formatLimit, formatMoney, signedMoney } from "@/lib/format";
 import { useUnsaved } from "@/lib/unsaved";
 
 import { Alert } from "./ui";
@@ -299,7 +299,7 @@ function ResultBody({ result }: { result: ComparisonResult }) {
         <ul className="mt-4 space-y-1 text-sm">
           {result.thresholds.map((t) => (
             <li key={t.rule_id}>
-              <span className="font-medium">{t.label}</span>, {Number(t.threshold_pct)}% review threshold:{" "}
+              <span className="font-medium">{t.label}</span>, {formatLimit(Number(t.threshold_pct))} review setting:{" "}
               {side(t.current_exceeds, "today", t.current_pct, t.current_highest_pct, t.current_above_by)},{" "}
               {side(t.target_exceeds, "at the target", t.target_pct, t.target_highest_pct)}.
               {(t.current_exceeds === null || t.target_exceeds === null) && " An asset class label leaves this open."}

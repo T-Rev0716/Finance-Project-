@@ -2,7 +2,16 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-type Severity = "high" | "medium" | "info";
+import type { Flag } from "@/lib/api";
+import { PRIORITY, formatLimit } from "@/lib/format";
+import { REVIEW_SETTINGS } from "@/lib/review-settings";
+
+type Severity = Flag["severity"];
+
+const COMPANY_LIMIT = formatLimit(REVIEW_SETTINGS.single_company_max_pct);
+const SECTOR_LIMIT = formatLimit(REVIEW_SETTINGS.sector_max_pct);
+const CASH_LIMIT = formatLimit(REVIEW_SETTINGS.cash_max_pct);
+const STOCK_LIMIT = formatLimit(REVIEW_SETTINGS.conservative_equity_max_pct);
 
 const SEVERITY_STYLES: Record<Severity, string> = {
   high: "bg-red-100 text-red-800 border-red-200",
@@ -35,19 +44,19 @@ const PREVIEW_ITEMS: { severity: Severity; title: string; detail: string; rule: 
   {
     severity: "high",
     title: "Concentration review: AAPL",
-    detail: "22.0% of portfolio · review threshold 20.0%",
+    detail: `22.0% of portfolio · review setting ${COMPANY_LIMIT}`,
     rule: "concentration_single_holding",
   },
   {
     severity: "high",
     title: "Risk tolerance alignment review",
-    detail: "Conservative profile · 62.0% equity vs. 60.0% threshold",
+    detail: `Conservative, 62.0% stocks · review setting ${STOCK_LIMIT}`,
     rule: "risk_tolerance_mismatch",
   },
   {
     severity: "medium",
     title: "Sector concentration review: Technology",
-    detail: "40.0% of portfolio · review threshold 35.0%",
+    detail: `40.0% of portfolio · review setting ${SECTOR_LIMIT}`,
     rule: "concentration_sector",
   },
   {
@@ -101,26 +110,26 @@ const STEPS = [
 
 const RULES: { name: string; trigger: string; severity: Severity; id: string }[] = [
   {
-    name: "Single-holding concentration",
-    trigger: "Any non-cash holding above 20% of the portfolio",
+    name: "Single-company concentration",
+    trigger: `One company above ${COMPANY_LIMIT} of the portfolio, funds left out`,
     severity: "high",
     id: "concentration_single_holding",
   },
   {
     name: "Sector concentration",
-    trigger: "Any non-cash sector above 35% of the portfolio",
+    trigger: `One recognized sector above ${SECTOR_LIMIT} of the portfolio`,
     severity: "medium",
     id: "concentration_sector",
   },
   {
-    name: "Cash drag",
-    trigger: "Cash above 10% of the portfolio",
+    name: "Cash allocation",
+    trigger: `Cash above ${CASH_LIMIT} of the portfolio`,
     severity: "medium",
     id: "cash_drag",
   },
   {
     name: "Risk-profile mismatch",
-    trigger: "Conservative profile with equity above 60%",
+    trigger: `Stocks above ${STOCK_LIMIT} for a Conservative answer`,
     severity: "high",
     id: "risk_tolerance_mismatch",
   },
@@ -402,7 +411,7 @@ function ReviewRules() {
           <SectionHeading
             eyebrow="Review rules"
             title="Five review rules. Every threshold on the table."
-            body="The rules are deliberately simple and fully visible, so an advisor or a compliance reviewer can see exactly why an item appeared and what evidence supports it."
+            body="The rules are deliberately simple and fully visible, so an advisor or a compliance reviewer can see exactly why an item appeared and what evidence supports it. The limits are AdvisorLens review settings. They prompt a conversation and are not rules of finance."
           />
           <div className="mt-8 rounded-xl border border-emerald-200 bg-emerald-50/60 p-5">
             <p className="text-sm font-semibold text-emerald-900">Built-in compliance guardrail</p>
@@ -684,7 +693,7 @@ function SeverityPill({ severity }: { severity: Severity }) {
     <span
       className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium ${SEVERITY_STYLES[severity]}`}
     >
-      {severity}
+      {PRIORITY[severity]}
     </span>
   );
 }
