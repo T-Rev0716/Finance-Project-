@@ -81,7 +81,7 @@ ticker,security_name,asset_class,sector,shares,market_value,cost_basis,account_t
 
 - `asset_class`: Equity, Fixed Income, Cash, …
 - `account_type`: Taxable / Individual / Joint (taxable) or Traditional IRA / Roth IRA / 401k / 403b / Rollover IRA (retirement)
-- `risk_tolerance`: Conservative, Moderate, Aggressive
+- `risk_tolerance`: Conservative, Moderate, Aggressive. If the rows disagree, the advisor is asked to confirm one.
 - Market value is the authoritative amount; percentages are of total portfolio market value.
 
 ## Five advisor review rules plus one compliance guardrail
@@ -93,6 +93,10 @@ ticker,security_name,asset_class,sector,shares,market_value,cost_basis,account_t
 | `cash_drag`                    | Cash > 10% of portfolio                              | medium   |
 | `risk_tolerance_mismatch`      | Conservative profile with equity > 60% of portfolio  | high     |
 | `tax_review_taxable_loss`      | Unrealized loss in a **taxable** account (surfaced as a "tax-related review consideration") | info |
+
+Two more findings ask for a decision instead of a discussion, because the app does not guess:
+`classification_needed` when a label in the file leaves a check undecided, and `risk_answer_conflict`
+when the file and the attached household, or two rows of the file, give different risk answers.
 
 **Compliance guardrail (not a user-facing review flag):** retirement accounts never
 receive tax review language — enforced inside the rule, re-checked by the runtime

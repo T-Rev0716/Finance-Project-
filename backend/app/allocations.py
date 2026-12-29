@@ -142,8 +142,9 @@ def compute(analysis: dict, request: ComparisonInput) -> dict:
     if request.scope == WHOLE_FILE:
         thresholds.append(_threshold("cash_drag", "Cash", rules.CASH_DRAG_MIN_PCT,
                                      CASH, current, total, targets))
-        if analysis["risk_tolerance"] == "Conservative":
-            thresholds.append(_threshold("risk_tolerance_mismatch", "Equity (Conservative profile)",
+        if "Conservative" in (possible := analysis["risk"]["possible"]):
+            label = "Equity (Conservative profile)" if len(possible) == 1 else "Equity, if Conservative applies"
+            thresholds.append(_threshold("risk_tolerance_mismatch", label,
                                          rules.CONSERVATIVE_EQUITY_MAX_PCT, EQUITY, current, total, targets))
     return {
         "analysis_id": analysis["id"], "scope": request.scope, "scope_value": _two_places(dollars(total)),

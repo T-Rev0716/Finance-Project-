@@ -1,12 +1,21 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import type { RiskState } from '@/lib/api';
 import { HouseholdContext as Context, HouseholdListItem, householdRequest } from '@/lib/households';
 import { formatDay } from '@/lib/format';
 
-export default function HouseholdContext({ analysisId, sourceName, onAttached }: {
+/** The household's answer in relation to the file's, once the analysis has been read with both. */
+function besideTheFile({ file, file_complete, household }: RiskState): string {
+  if (!household) return '';
+  if (file.length > 1 || !file_complete) return 'This file gives more than one answer.';
+  return household.answer === file[0].answer ? 'This file says the same.' : `This file says ${file[0].answer}.`;
+}
+
+export default function HouseholdContext({ analysisId, sourceName, risk, onAttached }: {
   analysisId: number;
   sourceName: string;
+  risk: RiskState;
   onAttached?: () => void;
 }) {
   const [context, setContext] = useState<Context | null>(null);
@@ -72,6 +81,19 @@ export default function HouseholdContext({ analysisId, sourceName, onAttached }:
             Profile as of {formatDay(context.profile.as_of)} · {context.profile.members.map(m => m.name).join(', ') || 'Members not entered'}
           </p>
           <p className="mt-2 text-sm">{context.profile.priorities || 'Priorities not yet recorded.'}</p>
+          <dl className="mt-3 space-y-2 text-sm">
+            <div>
+              <dt className="text-muted">Risk answer</dt>
+              <dd>
+                <span className="font-medium capitalize">{context.profile.risk_tolerance === 'unknown' ? 'Not known' : context.profile.risk_tolerance}</span>
+                {risk.household && <span className="text-muted"> · {besideTheFile(risk)}</span>}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted">Capacity for loss</dt>
+              <dd className="whitespace-pre-wrap break-words">{context.profile.risk_capacity_notes || 'Not yet recorded.'}</dd>
+            </div>
+          </dl>
           <details className="mt-3 text-sm">
             <summary className="cursor-pointer">Goals in this saved snapshot</summary>
             <ul className="mt-2 space-y-2">
@@ -79,8 +101,9 @@ export default function HouseholdContext({ analysisId, sourceName, onAttached }:
             </ul>
           </details>
           <p className="mt-3 text-xs leading-5 text-muted">
-            This context is fixed to the attached version. Later profile edits do not change it. Portfolio rules still use
-            the original CSV inputs; household context only reaches a client report if you select it there.
+            This context is fixed to the attached version. Later profile edits do not change it. If its risk answer differs
+            from this file&apos;s, a finding asks you to confirm which one applies. Nothing else here affects the checks, and
+            it reaches a client report only if you select it there.
           </p>
         </div>
       )}
@@ -88,8 +111,8 @@ export default function HouseholdContext({ analysisId, sourceName, onAttached }:
       {!context && loaded && (
         <div className="mt-3">
           <p className="text-sm text-muted">
-            Attach a saved household version for meeting context. The association is permanent; create a new analysis to
-            use a different snapshot.
+            Attach a saved household version for meeting context, and to compare its risk answer with this file&apos;s. The
+            association is permanent; create a new analysis to use a different snapshot.
           </p>
           <div className="mt-3 space-y-3">
             <div className="min-w-0 text-sm font-medium">

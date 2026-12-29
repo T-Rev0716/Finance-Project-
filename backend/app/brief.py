@@ -14,9 +14,10 @@ Deterministic remains the default; no external API keys are required.
 
 from datetime import datetime, timezone
 
-from . import ENGINE_VERSION, compliance
+from . import ENGINE_VERSION, compliance, risk
 from .classification import FUND, NOT_BROKEN_DOWN, OUTSIDE, UNCLASSIFIED
-from .wording import listed, quoted
+from .ingestion import TO_CONFIRM
+from .wording import listed, quoted, written_day
 
 DEFAULT_GENERATOR = "deterministic-v1"
 
@@ -64,7 +65,7 @@ def _when(iso: str) -> str:
         moment = datetime.fromisoformat(iso).astimezone(timezone.utc)
     except ValueError:
         return iso
-    return f"{moment:%B} {moment.day}, {moment:%Y at %H:%M} UTC"
+    return f"{written_day(moment)} at {moment:%H:%M} UTC"
 
 
 def _above(evidence: dict) -> str:
@@ -107,6 +108,9 @@ def _talking_point(flag: dict) -> str:
             f"label{'' if len(labels) == 1 else 's'} {listed(quoted(labels))} "
             f"{'leaves' if len(labels) == 1 else 'leave'} a check undecided: {listed(ev['undecided_checks'])}."
         )
+    if rule_id == risk.CONFLICT:
+        told = f", and the household profile gives {ev['household_answer']}" if "household_answer" in ev else ""
+        return f"Confirm the client's risk answer. The file gives {listed(ev['file_answers'])}{told}."
     return f"Review the item flagged by rule {rule_id}."
 
 
@@ -127,6 +131,9 @@ _DISCUSSION_QUESTIONS = {
     "classification_needed": (
         "Do you have a recent statement or fund document that shows what these holdings invest in?"
     ),
+    risk.CONFLICT: (
+        "When you think about risk today, which describes you most closely: conservative, moderate or aggressive?"
+    ),
 }
 
 _FOLLOW_UPS = {
@@ -141,6 +148,7 @@ _FOLLOW_UPS = {
     "classification_needed": (
         "Confirm the unclear labels with the custodian or the fund documents, correct the file and analyze it again."
     ),
+    risk.CONFLICT: "Record which risk answer applies, and why, before preparing a client report.",
 }
 
 _SEVERITY_LABEL = {"high": "high", "medium": "medium", "info": "informational"}
@@ -172,6 +180,39 @@ def _reading_notes(summary: dict) -> list[str]:
     return notes
 
 
+def _risk_and_goals(analysis: dict) -> str:
+    goals = "goals are" if len(analysis["summary"].get("client_goals", [])) > 1 else "goal is"
+    goals, answer = f"the stated {goals} {analysis['client_goal']}.", analysis["risk_tolerance"]
+    if answer == TO_CONFIRM:
+        return f"The client's risk tolerance is still to be confirmed. {goals[0].upper()}{goals[1:]}"
+    if confirmed_at := analysis["risk"]["confirmed_at"]:
+        day = written_day(datetime.fromisoformat(confirmed_at))
+        return f"The client's risk tolerance is {answer}, confirmed by the advisor on {day}, and {goals}"
+    return f"The client's stated risk tolerance is {answer} and {goals}"
+
+
+def _risk_note(analysis: dict) -> str | None:
+    """Said only when the sources disagreed. A client report repeats it, so it does not mention the household."""
+    state = analysis["risk"]
+    if analysis["risk_tolerance"] == TO_CONFIRM:
+        now = "The client's risk tolerance is not confirmed, so this document leaves it open."
+    elif state["confirmed_at"]:
+        now = (f"The advisor confirmed the risk tolerance {analysis['risk_tolerance']} on "
+               f"{written_day(datetime.fromisoformat(state['confirmed_at']))}.")
+    else:
+        return None
+    return f"{now} The file itself gives {listed(risk.file_answers(state))}."
+
+
+def is_current(brief: dict, analysis: dict) -> bool:
+    """False once the client's risk answer has changed. Nothing else about an analysis can."""
+    sections, note = brief["sections"], _risk_note(analysis)
+    written = [item["message"] for item in sections["key_review_items"] if item["rule_id"] == risk.CONFLICT]
+    return (sections["portfolio_snapshot"]["risk_tolerance"] == analysis["risk_tolerance"]
+            and (note is None or note in sections["data_assumptions"])
+            and written == [flag["message"] for flag in analysis["flags"] if flag["rule_id"] == risk.CONFLICT])
+
+
 def _deterministic_brief(analysis: dict) -> dict:
     summary = analysis["summary"]
     flags = analysis["flags"]
@@ -193,10 +234,7 @@ def _deterministic_brief(analysis: dict) -> dict:
             f"{_money(summary['total_market_value'])} across {summary['holdings_count']} holdings, "
             f"with an unrealized {'gain' if gain >= 0 else 'loss'} of {_money(abs(gain))}."
         ),
-        (
-            f"The client's stated risk tolerance is {analysis['risk_tolerance']} and the stated "
-            f"goal is {analysis['client_goal']}."
-        ),
+        _risk_and_goals(analysis),
         (
             f"Deterministic review rules identified {len(flags)} {items} ({severity_text}). "
             "Each item maps to a rule ID and evidence in the Evidence Table."
@@ -257,6 +295,7 @@ def _deterministic_brief(analysis: dict) -> dict:
         f"All figures come solely from the uploaded file (SHA-256 {analysis['file_sha256']}).",
         f"Analysis was computed on {_when(analysis['created_at'])} with engine v{analysis['engine_version']}.",
         "Percentages are computed against total portfolio market value as reported in the file.",
+        *([note] if (note := _risk_note(analysis)) else []),
         *_reading_notes(summary),
         "Review thresholds: single holding > 20%, sector > 35%, cash > 10%, "
         "Conservative profile equity > 60%, unrealized loss in a taxable account.",

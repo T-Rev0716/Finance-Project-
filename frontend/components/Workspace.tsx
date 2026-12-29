@@ -3,8 +3,8 @@
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { AnalysisResult, GeneratorInfo, fetchGeneratorInfo, getAnalysis } from "@/lib/api";
-import { formatDateTime, formatMoney, formatPct, signedMoney } from "@/lib/format";
+import { AnalysisResult, AuditEvent, GeneratorInfo, fetchGeneratorInfo, getAnalysis } from "@/lib/api";
+import { formatDateTime, formatMoney, formatPct, profileText, signedMoney } from "@/lib/format";
 import { portfolioTitle } from "@/lib/samples";
 import { confirmLeave } from "@/lib/unsaved";
 import { TABS, Tab, readWorkspace, workspaceUrl } from "@/lib/workspace-url";
@@ -90,6 +90,7 @@ export default function Workspace() {
             result={result}
             tab={tab}
             onTab={(next) => go(workspaceUrl({ analysis: result.analysis_id, tab: next }))}
+            onReload={() => getAnalysis(result.analysis_id).then(setResult)}
             generatorInfo={generatorInfo}
           />
         </div>
@@ -98,12 +99,25 @@ export default function Workspace() {
   );
 }
 
-function Analysis({ result, tab, onTab, generatorInfo }: { result: AnalysisResult; tab: Tab; onTab: (tab: Tab) => void; generatorInfo: GeneratorInfo | null }) {
+function Analysis({ result, tab, onTab, onReload, generatorInfo }: {
+  result: AnalysisResult;
+  tab: Tab;
+  onTab: (tab: Tab) => void;
+  onReload: () => Promise<void>;
+  generatorInfo: GeneratorInfo | null;
+}) {
   const { summary, flags } = result;
-  const [reportSourcesToken, setReportSourcesToken] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const [reloadFailed, setReloadFailed] = useState(false);
   const [progress, setProgress] = useState({ resolved: 0, total: flags.length });
   const tabs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
   const remaining = progress.total - progress.resolved;
+
+  // The risk answer, or a household that gives one, can change the checks and findings on every tab.
+  async function riskAnswerChanged() {
+    await onReload().then(() => setReloadFailed(false), () => setReloadFailed(true));
+    setRevision((r) => r + 1);
+  }
 
   function onKeyDown(event: React.KeyboardEvent) {
     const index = TABS.findIndex((t) => t.id === tab);
@@ -121,8 +135,15 @@ function Analysis({ result, tab, onTab, generatorInfo }: { result: AnalysisResul
       <header>
         <h1 className="break-words text-2xl font-semibold tracking-tight">{portfolioTitle(result.source_name)}</h1>
         <p className="mt-1 text-sm text-muted">
-          {result.client_profile.risk_tolerance} profile, goal: {result.client_profile.client_goal}. Analyzed {formatDateTime(result.created_at)}.
+          {profileText(result.client_profile.risk_tolerance)}, goal: {result.client_profile.client_goal}. Analyzed {formatDateTime(result.created_at)}.
         </p>
+        {reloadFailed && (
+          <div className="mt-4">
+            <Alert action={<button className="btn-secondary" onClick={riskAnswerChanged}>Load the latest</button>}>
+              Your change is saved, but parts of this page still show the earlier state.
+            </Alert>
+          </div>
+        )}
         <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4 border-y py-4 lg:grid-cols-4">
           <Figure label="Portfolio value" value={formatMoney(summary.total_market_value)} />
           <Figure
@@ -165,20 +186,20 @@ function Analysis({ result, tab, onTab, generatorInfo }: { result: AnalysisResul
         <div className="space-y-6">
           {summary.rule_checks && <RuleChecks checks={summary.rule_checks} riskTolerance={result.client_profile.risk_tolerance} />}
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
-            <AdvisorReviewQueue analysisId={result.analysis_id} showGauges={!summary.rule_checks} onProgress={setProgress} />
+            <AdvisorReviewQueue result={result} revision={revision} onRiskAnswer={riskAnswerChanged} onProgress={setProgress} />
             <div className="min-w-0 space-y-6">
-              <HouseholdContext analysisId={result.analysis_id} sourceName={result.source_name} onAttached={() => setReportSourcesToken((t) => t + 1)} />
+              <HouseholdContext analysisId={result.analysis_id} sourceName={result.source_name} risk={result.risk} onAttached={riskAnswerChanged} />
               <RecordPanel result={result} />
             </div>
           </div>
         </div>
       </div>
       <div {...panel("portfolio")}><PortfolioView summary={summary} flags={flags} /></div>
-      <div {...panel("compare")}><CompareView analysisId={result.analysis_id} holdings={summary.holdings} /></div>
+      <div {...panel("compare")}><CompareView analysisId={result.analysis_id} holdings={summary.holdings} revision={revision} /></div>
       <div {...panel("brief")}>
-        <BriefView analysisId={result.analysis_id} active={tab === "brief"} exists={result.audit_log.some((e) => e.event === "brief_generated")} generatorInfo={generatorInfo} />
+        <BriefView key={revision} analysisId={result.analysis_id} active={tab === "brief"} exists={result.audit_log.some((e) => e.event === "brief_generated")} generatorInfo={generatorInfo} />
       </div>
-      <div {...panel("report")}><ClientReportBuilder analysisId={result.analysis_id} sourcesToken={reportSourcesToken} /></div>
+      <div {...panel("report")}><ClientReportBuilder analysisId={result.analysis_id} sourcesToken={revision} /></div>
     </>
   );
 }
@@ -197,13 +218,20 @@ const EVENTS: Record<string, string> = {
   brief_generated: "Brief generated",
   finding_review_updated: "Finding review saved",
   household_context_attached: "Household attached",
+  risk_answer_reopened: "Risk answer reopened",
   allocation_comparison_saved: "Comparison saved",
   client_report_approved: "Client report approved",
 };
 
+function eventText({ event, detail }: AuditEvent): string {
+  if (detail.risk_answer) return `Risk answer confirmed: ${detail.risk_answer}`;
+  return EVENTS[event] ?? event.replaceAll("_", " ");
+}
+
 /** Where the numbers came from, and what has happened to this analysis since. */
 function RecordPanel({ result }: { result: AnalysisResult }) {
-  const [events, setEvents] = useState(result.audit_log);
+  const [latest, setLatest] = useState(result.audit_log);
+  const events = latest.length > result.audit_log.length ? latest : result.audit_log;
   return (
     <section className="panel" aria-label="Analysis record">
       <h2 className="panel-title">Record</h2>
@@ -218,13 +246,13 @@ function RecordPanel({ result }: { result: AnalysisResult }) {
       <details
         className="mt-3 text-sm"
         onToggle={(e) => {
-          if (e.currentTarget.open) getAnalysis(result.analysis_id).then((latest) => setEvents(latest.audit_log)).catch(() => {});
+          if (e.currentTarget.open) getAnalysis(result.analysis_id).then((next) => setLatest(next.audit_log)).catch(() => {});
         }}
       >
         <summary className="w-fit font-medium text-accent-text">Audit trail</summary>
         <ol className="mt-2 max-h-72 space-y-2 overflow-y-auto">
           {[...events].reverse().map((e, i) => (
-            <li key={i}>{EVENTS[e.event] ?? e.event.replaceAll("_", " ")}<span className="block text-xs text-muted">{formatDateTime(e.created_at)}</span></li>
+            <li key={i}>{eventText(e)}<span className="block text-xs text-muted">{formatDateTime(e.created_at)}</span></li>
           ))}
         </ol>
       </details>

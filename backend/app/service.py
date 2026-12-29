@@ -31,17 +31,18 @@ def analyze_csv(csv_bytes: bytes, source_name: str, db_path: Path | str) -> dict
         warnings=portfolio.warnings,
     )
 
+    analysis = db.get_analysis(db_path, analysis_id)
     return {
         "analysis_id": analysis_id,
         "engine_version": ENGINE_VERSION,
         "source_name": source_name,
         "file_sha256": sha,
         "client_profile": {
-            "risk_tolerance": portfolio.risk_tolerance,
-            "client_goal": portfolio.client_goal,
+            "risk_tolerance": analysis["risk_tolerance"],
+            "client_goal": analysis["client_goal"],
         },
-        "summary": summary,
-        "flags": flags,
-        "warnings": portfolio.warnings,
+        "summary": analysis["summary"],
+        "flags": analysis["flags"],
+        "warnings": analysis["warnings"],
         "disclaimer": DISCLAIMER,
     }

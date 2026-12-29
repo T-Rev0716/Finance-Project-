@@ -12,6 +12,8 @@ const OUTCOME: Record<RuleCheck["status"], { label: string; className: string }>
   clear: { label: "None found", className: "text-good" },
 };
 
+const WAITING = { label: "Cannot tell yet", className: "text-medium" }; // Its note says what for.
+
 /** Every rule that ran, so a quiet result reads as "checked", not "missing". */
 export default function RuleChecks({ checks, riskTolerance }: { checks: RuleCheck[]; riskTolerance: string }) {
   const raised = checks.filter((c) => ["exceeded", "undetermined", "noted"].includes(c.status)).length;
@@ -27,14 +29,20 @@ export default function RuleChecks({ checks, riskTolerance }: { checks: RuleChec
         </p>
       </div>
       <ul className="mt-4 divide-y divide-line">
-        {checks.map((check) => (
+        {checks.map((check) => {
+          const outcome = "waiting_on" in check && check.waiting_on ? WAITING : OUTCOME[check.status];
+          return (
           <li key={check.rule_id} className="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-1 py-2.5 md:grid-cols-[15rem_1fr_13rem]">
             <div className="min-w-0 text-sm">
               <span className="font-medium">{check.name}</span>
               {check.subject && check.status !== "not_applicable" && check.subject !== "Cash" && check.subject !== "Equity" && (
                 <span className="block text-muted">{check.subject}</span>
               )}
-              {check.status === "not_applicable" && <span className="block text-muted">Profile is {riskTolerance}</span>}
+              {check.status === "not_applicable" && (
+                <span className="block text-muted">
+                  {riskTolerance === "To be confirmed" ? "No answer on record is Conservative" : `Profile is ${riskTolerance}`}
+                </span>
+              )}
             </div>
             <div className="order-last col-span-2 min-w-0 md:order-none md:col-span-1">
               {"measured_pct" in check ? (
@@ -63,13 +71,14 @@ export default function RuleChecks({ checks, riskTolerance }: { checks: RuleChec
                   {check.highest_pct !== undefined && ` to ${formatShare(check.highest_pct, check.threshold_pct)}`} <span className="ml-1 font-normal text-muted">limit {formatPct(check.threshold_pct, 0)}</span>
                 </span>
               )}
-              <span className={`block text-xs font-medium ${OUTCOME[check.status].className}`}>
-                {OUTCOME[check.status].label}
+              <span className={`block text-xs font-medium ${outcome.className}`}>
+                {outcome.label}
                 {"above_by" in check && check.above_by !== undefined && ` by ${formatMoney(check.above_by, true)}`}
               </span>
             </div>
           </li>
-        ))}
+          );
+        })}
       </ul>
     </section>
   );

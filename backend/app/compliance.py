@@ -135,9 +135,9 @@ def names_in_analysis(analysis: dict) -> Names:
     summary = analysis["summary"]
     rows = [*summary.get("holdings", []), *summary["top_holdings"]]
     return Names(
-        exact=[analysis["source_name"], analysis["client_goal"], *_strings([f["evidence"] for f in analysis["flags"]]),
+        exact=[analysis["source_name"], *_goals(analysis), *_strings([f["evidence"] for f in analysis["flags"]]),
                *(row[column] for row in rows for column in _NAME_COLUMNS if row.get(column))],
-        proper=[*_security_names(analysis), analysis["client_goal"]],
+        proper=[*_security_names(analysis), *_goals(analysis)],
     )
 
 
@@ -148,7 +148,12 @@ def names_for_written_text(analysis: dict, *, goal: bool = False) -> Names:
     """
     file_name = analysis["source_name"]
     return Names(exact=[file_name] if "." in file_name else [],  # Without an ending it is ordinary words.
-                 proper=[*_security_names(analysis), *([analysis["client_goal"]] if goal else [])])
+                 proper=[*_security_names(analysis), *(_goals(analysis) if goal else [])])
+
+
+def _goals(analysis: dict) -> list[str]:
+    """Each goal in the file, and the way the app writes them together."""
+    return [analysis["client_goal"], *(g["goal"] for g in analysis["summary"].get("client_goals", []))]
 
 
 def _security_names(analysis: dict) -> list[str]:

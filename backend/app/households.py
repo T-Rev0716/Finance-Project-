@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import db
+from . import db, reviews
 
 Money = Annotated[Decimal, Field(ge=0, le=1_000_000_000_000, max_digits=15, decimal_places=2, allow_inf_nan=False)]
 Text = Annotated[str, Field(min_length=1, max_length=120)]
@@ -259,6 +259,7 @@ def router(db_path_provider):
                          (analysis_id, request.household_id, request.expected_version, now))
             conn.execute('INSERT INTO audit_log (analysis_id, event, detail_json, created_at) VALUES (?, ?, ?, ?)',
                          (analysis_id, 'household_context_attached', request.model_dump_json(), now))
+            reviews.household_attached(conn, analysis_id, json.loads(row['profile_json']))
             return {'context': _linked(conn, analysis_id)}
 
     return api

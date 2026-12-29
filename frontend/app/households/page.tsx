@@ -140,7 +140,7 @@ export default function HouseholdsPage() {
               <ul className="space-y-2">{v.profile.cash_flows.map(c=><li key={c.id}>{c.name} · {c.kind} · {money(c.amount)} {c.frequency} · {c.evidence}</li>)}</ul>
               <p>Cash-flow inventory: {v.profile.cash_flow_complete ? 'Marked complete' : 'Incomplete'}</p>
             </div></details>)}</section>}
-          <p className="px-1 text-xs leading-5 text-muted">Household context is internal and excluded from AI prompts and client brief exports. Use fictional information only. Linking a saved profile to a portfolio analysis preserves that version without changing its calculated findings.</p>
+          <p className="px-1 text-xs leading-5 text-muted">Household details are never sent to AI, and a client report includes only what you select. Use fictional information only. Linking a saved profile to a portfolio analysis keeps that version. If its risk answer differs from the file&apos;s, the analysis asks you to confirm which one applies.</p>
         </div>
       </div>
   </AppShell>;

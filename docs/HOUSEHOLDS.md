@@ -22,7 +22,9 @@ and record current income/spending. Save explicitly; reload retains the saved ve
 - A balance is withheld until the inventory is explicitly marked complete and every
   entered cash-flow amount is known. Editing a cash-flow row in the UI resets completion.
   Estimates remain visibly distinct from advisor-confirmed amounts.
-- Risk tolerance is separate from capacity-for-loss notes. Neither changes engine rules.
+- Risk tolerance is separate from capacity-for-loss notes. When the household's answer is known and
+  differs from the file's, the attached analysis gets a finding that asks the advisor to confirm one
+  ([REVIEW-QUEUE.md](REVIEW-QUEUE.md)). The notes are shown beside it and affect no check.
 
 ## Persistence and historical context
 
@@ -34,11 +36,12 @@ stale writes. The UI preserves failed drafts and offers explicit discard/reload.
 An analysis can attach one saved household version after the advisor confirms the
 association. It is a permanent context link, not a statement that every account appears
 in that CSV. Later profile edits cannot rewrite attached context. To use different
-context, generate a new analysis and attach the correct snapshot. Original engine
-findings, CSV profile values and cached briefs remain unchanged.
+context, generate a new analysis and attach the correct snapshot. The stored analysis is
+never rewritten. Attaching can change which findings count, and only through the risk answer.
 
-Household context is internal and excluded from brief generation, AI input and exports.
-Version history records values/time, not an authenticated actor identity. The system
+Household details are never sent to AI, and a client report includes only what the advisor
+selects. The meeting brief, which is internal, names the household's risk answer, version and
+date while it differs from the file's, and nothing else from the profile. Version history records values/time, not an authenticated actor identity. The system
 remains a fictional-data demo without authentication or tenant isolation.
 
 ## API

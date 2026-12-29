@@ -16,8 +16,8 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import compliance, db, reviews
-from .brief import _HTML_STYLE, _esc, _money, _when
+from . import compliance, db, reviews, risk
+from .brief import _HTML_STYLE, _esc, _money, _when, is_current
 from .pdf_export import PdfRenderError, html_to_pdf_bytes
 
 Format = Literal["markdown", "html", "pdf"]
@@ -130,13 +130,13 @@ def draft_defaults(db_path, analysis_id: int) -> dict:
     household = _attached_household(db_path, analysis_id)
     return {
         "analysis_id": analysis_id,
-        "brief_id": latest[0] if latest else None,
+        "brief_id": latest[0] if latest and is_current(latest[1], analysis) else None,
         "client_summary": _default_summary(analysis),
         "reviews": [
             {"finding_id": item["finding_id"], "title": item["flag"]["title"],
              "severity": item["flag"]["severity"], "status": item["status"],
              "version": item["version"], "internal_note": item["note"]}
-            for item in reviews.get_reviews(db_path, analysis_id)["items"]
+            for item in reviews.get_reviews(db_path, analysis_id)["items"] if item["in_force"]
         ],
         "household": None if household is None else {
             "household_id": household["household_id"], "version": household["version"],
@@ -157,6 +157,13 @@ def _check_language(text: str, label: str, names: compliance.Names) -> None:
             "Rephrase it as a consideration for discussion."
             + (f" To name a holding, write it with capitals: {', '.join(holdings)}." if holdings else "")
         )
+
+
+def _for_client(item: dict) -> dict:
+    """A review item without the parts of it that only the advisor should see."""
+    if item["rule_id"] == risk.CONFLICT:
+        item = {**item, "title": risk.CLIENT_TITLE, "message": risk.CLIENT_SENTENCE}
+    return {key: item[key] for key in ("severity", "title", "message")}
 
 
 def _household_block(household: dict, selection: HouseholdSelection) -> dict:
@@ -198,6 +205,9 @@ def build(db_path, analysis_id: int, draft: Draft) -> tuple[dict, dict]:
     brief_id, brief = latest
     if draft.brief_id != brief_id:
         raise ReportConflict("A newer review brief was generated for this analysis. Reload and preview the report again.")
+    if not is_current(brief, analysis):
+        raise ReportConflict("The client's risk answer changed after this brief was written. "
+                             "Reload to write a new brief, then preview the report again.")
 
     names = compliance.names_for_written_text(analysis)
     _check_language(draft.client_summary, "The client summary", names)
@@ -207,14 +217,18 @@ def build(db_path, analysis_id: int, draft: Draft) -> tuple[dict, dict]:
         item = current.get(selected.finding_id)
         if item is None:
             raise ReportNotFound("A selected finding does not belong to this analysis.")
+        if not item["in_force"]:
+            raise ReportConflict(f"“{item['flag']['title']}” is no longer a finding to discuss. "
+                                 "Reload and preview the report again.")
         if item["version"] != selected.review_version:
             raise ReportConflict(
                 f"The review for “{item['flag']['title']}” changed (now revision {item['version']}). "
                 "Reload and preview the report again."
             )
         _check_language(selected.client_text, f"The follow-up for “{item['flag']['title']}”", names)
+        shown = _for_client(item["flag"])
         follow_ups.append({
-            "title": item["flag"]["title"], "severity": item["flag"]["severity"],
+            "title": shown["title"], "severity": shown["severity"],
             "status": STATUS_LABELS[item["status"]], "client_text": selected.client_text,
         })
         review_refs.append({"finding_id": selected.finding_id, "version": item["version"],
@@ -244,7 +258,7 @@ def build(db_path, analysis_id: int, draft: Draft) -> tuple[dict, dict]:
             "holdings_count": snap["holdings_count"], "risk_tolerance": snap["risk_tolerance"],
             "client_goal": snap["client_goal"], "asset_allocation": snap["asset_allocation"],
         },
-        "review_items": [{k: i[k] for k in ("severity", "title", "message")} for i in sections["key_review_items"]],
+        "review_items": [_for_client(item) for item in sections["key_review_items"]],
         "follow_ups": follow_ups,
         "household": household,
         "scope_statement": (

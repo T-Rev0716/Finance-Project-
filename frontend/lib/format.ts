@@ -34,6 +34,11 @@ export function localToday(): string {
   return new Date().toLocaleDateString("en-CA");
 }
 
+/** "Conservative profile", unless two sources disagree and the advisor has not decided yet. */
+export function profileText(riskTolerance: string): string {
+  return riskTolerance === "To be confirmed" ? "Risk tolerance to be confirmed" : `${riskTolerance} profile`;
+}
+
 export type DueState = "overdue" | "today" | "soon" | "later";
 
 export function dueState(day: string, today = localToday()): DueState {
@@ -53,6 +58,10 @@ const EVIDENCE_LABELS: Record<string, string> = {
   portfolio_total: "Portfolio total",
   weight_pct: "Weight",
   equity_weight_pct: "Equity weight",
+  equity_highest_pct: "Equity weight at most",
+  file_answers: "Answers in the file",
+  household_answer: "Household profile",
+  household_as_of: "Household profile as of",
   sector: "Sector",
   risk_tolerance: "Stated risk tolerance",
   account_type: "Account type",
@@ -83,6 +92,7 @@ export function describeEvidence(evidence: Record<string, unknown>): { key: stri
   return Object.entries(evidence).map(([key, value]) => {
     let text: string;
     if (key === "type_source") text = TYPE_SOURCE[String(value)] ?? String(value);
+    else if (key === "household_as_of") text = formatDay(String(value));
     else if (typeof value === "boolean") text = value ? "Yes" : "No";
     else if (Array.isArray(value)) text = value.join(", ");
     else if (typeof value === "number") {

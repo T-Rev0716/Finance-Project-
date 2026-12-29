@@ -20,7 +20,7 @@ from .classification import (
     CASH, COMPANY, FUND, SECURITY_TYPES, SINGLE, exposure, is_share, security_type, tidy_label, type_from_name,
 )
 from .limits import to_cents
-from .wording import listed
+from .wording import counted, listed, usual
 
 REQUIRED_COLUMNS = [
     "ticker",
@@ -43,7 +43,9 @@ _NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d{1,3})?", re.ASCII | re.IG
 MAX_AMOUNT = 10**13  # Dollars. Whole cents up to here are exact in every number the app stores or shows.
 ROWS_LISTED = 10
 
-VALID_RISK_TOLERANCES = {"Conservative", "Moderate", "Aggressive"}
+RISK_ANSWERS = ("Conservative", "Moderate", "Aggressive")
+TO_CONFIRM = "To be confirmed"  # Stands in for the risk answer while the sources disagree. See risk.py.
+GOALS_NAMED = 5
 
 TAXABLE_ACCOUNT_TYPES = {"Taxable", "Individual", "Joint"}
 RETIREMENT_ACCOUNT_TYPES = {"Traditional IRA", "Roth IRA", "401k", "403b", "Rollover IRA"}
@@ -74,8 +76,10 @@ class Portfolio:
     """Validated portfolio data plus the client profile derived from it."""
 
     holdings: pd.DataFrame
-    risk_tolerance: str
+    risk_tolerance: str  # The file's answer, or TO_CONFIRM when its rows disagree.
+    risk_answers: list[dict]  # Every answer in the file, with its number of rows.
     client_goal: str
+    client_goals: list[dict]
     source_name: str = "uploaded.csv"
     warnings: list[str] = field(default_factory=list)
 
@@ -110,6 +114,13 @@ def _security_types(df: pd.DataFrame) -> pd.DataFrame:
     pairs = [read[ticker] for ticker in df["ticker"]]
     return df.assign(security_type=pd.Series([kind for kind, _ in pairs], index=df.index, dtype=object),
                      type_source=pd.Series([source for _, source in pairs], index=df.index, dtype=object))
+
+
+def _client_goals(written: pd.Series) -> list[dict]:
+    """Every goal in the file, the most common first. Capitals do not make a second goal."""
+    keys = written.str.casefold()
+    spelling, rows = usual(zip(keys, written)), keys.value_counts()
+    return [{"goal": spelling[key], "rows": int(rows[key])} for key in sorted(spelling, key=lambda k: (-rows[k], k))]
 
 
 def _row_list(rows: list[int]) -> str:
@@ -164,10 +175,10 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
     df["risk_tolerance"] = df["risk_tolerance"].str.title()
     df["account_type"] = df["account_type"].map(_normalize_account_type)
 
-    for idx in df.index[~df["risk_tolerance"].isin(VALID_RISK_TOLERANCES)].tolist():
+    for idx in df.index[~df["risk_tolerance"].isin(RISK_ANSWERS)].tolist():
         errors.append(
             f"Row {idx + 2}: risk_tolerance '{df.at[idx, 'risk_tolerance']}' is not one of "
-            f"{sorted(VALID_RISK_TOLERANCES)}."
+            f"{sorted(RISK_ANSWERS)}."
         )
     for idx in df.index[~df["account_type"].isin(VALID_ACCOUNT_TYPES)].tolist():
         errors.append(
@@ -196,8 +207,8 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
     df = _security_types(df)
 
     # Equivalent sector spellings should not split an allocation or rule.
-    sector_labels = df.groupby(df["sector"].str.casefold())["sector"].first()
-    df["sector"] = df["sector"].str.casefold().map(sector_labels)
+    sectors = df["sector"].str.casefold()
+    df["sector"] = sectors.map(usual(zip(sectors, df["sector"])))
 
     # Every later calculation uses the *_cents columns. The dollar columns hold the same amounts.
     df["shares"] = [float(value) for value in numbers["shares"]]
@@ -222,17 +233,19 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
         warnings.append(
             f"Amounts with fractions of a cent were rounded to the nearest cent ({_row_list(sorted(rounded_rows))})."
         )
-    if df["risk_tolerance"].nunique() > 1:
-        warnings.append(
-            "Multiple risk_tolerance values found; using the first row's value for portfolio-level rules."
-        )
-    if df["client_goal"].nunique() > 1:
-        warnings.append("Multiple client_goal values found; using the first row's value.")
+    given = df["risk_tolerance"].value_counts()
+    risk_answers = [{"answer": answer, "rows": int(given[answer])} for answer in RISK_ANSWERS if answer in given]
+    goals = _client_goals(df["client_goal"])
+    if len(goals) > 1:
+        named = listed((f"{g['goal']} ({counted(g['rows'], 'row')})" for g in goals), GOALS_NAMED)
+        warnings.append(f"The file gives {len(goals)} client goals: {named}. No check depends on the goal.")
 
     return Portfolio(
         holdings=df,
-        risk_tolerance=str(df["risk_tolerance"].iloc[0]),
-        client_goal=str(df["client_goal"].iloc[0]),
+        risk_tolerance=risk_answers[0]["answer"] if len(risk_answers) == 1 else TO_CONFIRM,
+        risk_answers=risk_answers,
+        client_goal=listed((g["goal"] for g in goals), GOALS_NAMED),
+        client_goals=goals,
         source_name=source_name,
         warnings=warnings,
     )

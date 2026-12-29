@@ -21,6 +21,31 @@ This increment builds on the data-integrity branch, without merging it or deploy
   Untouched findings are counted in the analysis list instead. "Overdue" is decided in the
   browser against the advisor's local date.
 
+## Two risk answers (December 2026)
+
+The rows of a file can give different risk answers, and so can the file and the household attached
+to it. The app never picks one. `app/risk.py` works out the state each time an analysis is read:
+
+- **Open.** The analysis gets the finding `risk_answer_conflict`. Every page says the risk tolerance
+  is to be confirmed, and the equity check, which is only for a Conservative client, says it cannot
+  tell. Stocks within the limit are within it whichever answer applies.
+- **Confirmed.** Resolving that finding means choosing the answer that applies, with a note
+  (`risk_answer` in the PUT request; 422 without one). Every page then uses that answer.
+- **Reopened.** Any other status opens the question again. So does attaching a household that says
+  something else than the confirmed answer.
+
+The finding shows the file's answers with their number of rows, and the household's answer with its
+date and the notes on capacity for loss. Findings that apply only to a Conservative client are left
+out while the question is open or another answer is confirmed. If work on one was saved, it stays
+listed as set aside, with its notes and history.
+
+Stored findings are never rewritten. Confirmed answers live in `review_risk_answers`, one per review
+revision, and cannot be changed. A stored brief is replaced by a new one when the risk answer it
+states has changed, and a client report drafted from the old one is refused (409).
+
+Analyses saved before this change kept only the first row's answer, with a warning. They count as
+open until an answer is confirmed.
+
 ## Scope boundaries
 
 Update: household profiles and valuation dates are now implemented in the subsequent

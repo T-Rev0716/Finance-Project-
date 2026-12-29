@@ -2,24 +2,38 @@
 
 import { useEffect, useState } from "react";
 
-import { FindingReview, ReviewSaveError, ReviewStatus, getReviews, saveReview } from "@/lib/api";
+import { AnalysisResult, FindingReview, RISK_ANSWERS, ReviewSaveError, ReviewStatus, RiskAnswer, getReviews, saveReview } from "@/lib/api";
 import { describeEvidence, findingMeasure, formatDateTime, formatDay, formatPct, formatShare } from "@/lib/format";
-import { useUnsaved } from "@/lib/unsaved";
+import { isUnsaved, useUnsaved } from "@/lib/unsaved";
 
-import { Alert, DuePill, EmptyState, Loading, STATUS_LABELS, SeverityPill, StatusPill, ThresholdGauge } from "./ui";
+import RiskAnswers from "./RiskAnswers";
+import { Alert, DuePill, EmptyState, Loading, STATUS_LABELS, SetAsidePill, SeverityPill, StatusPill, ThresholdGauge } from "./ui";
+
+const RISK_CONFLICT = "risk_answer_conflict";
 
 const FILTERS = ["all", "open", "discussed", "follow_up", "resolved"] as const;
+const draftKey = (findingId: string) => `review-${findingId}`;
+
+/** The latest list. A finding that has left it stays on screen while it holds an unsaved draft. */
+function merge(latest: FindingReview[], shown: FindingReview[]): FindingReview[] {
+  const listed = new Set(latest.map((i) => i.finding_id));
+  const kept = shown.filter((i) => !listed.has(i.finding_id) && isUnsaved(draftKey(i.finding_id)));
+  return [...latest, ...kept.map((i) => ({ ...i, in_force: false, set_aside: "This finding no longer applies. Save your draft to keep it here." }))];
+}
 
 export default function AdvisorReviewQueue({
-  analysisId,
-  showGauges,
+  result,
+  revision,
+  onRiskAnswer,
   onProgress,
 }: {
-  analysisId: number;
-  /** For analyses saved before the engine recorded every check, which have no checks panel. */
-  showGauges: boolean;
+  result: AnalysisResult;
+  /** Goes up when the risk answer or the household changes, which can change the findings. */
+  revision: number;
+  onRiskAnswer: () => void;
   onProgress?: (progress: { resolved: number; total: number }) => void;
 }) {
+  const analysisId = result.analysis_id;
   const [items, setItems] = useState<FindingReview[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -30,14 +44,14 @@ export default function AdvisorReviewQueue({
     getReviews(analysisId)
       .then((data) => {
         if (!active) return;
-        setItems(data);
+        setItems((shown) => merge(data, shown ?? []));
         setError(null);
       })
       .catch((e) => active && setError(e.message));
     return () => {
       active = false;
     };
-  }, [analysisId, attempt]);
+  }, [analysisId, attempt, revision]);
 
   useEffect(() => {
     if (items) onProgress?.({ resolved: items.filter((i) => i.status === "resolved").length, total: items.length });
@@ -84,10 +98,12 @@ export default function AdvisorReviewQueue({
               // Hidden rather than removed: a filter change must not discard a draft note.
               <div key={item.finding_id} hidden={filter !== "all" && item.status !== filter}>
                 <FindingCard
-                  analysisId={analysisId}
+                  result={result}
                   item={item}
-                  showGauge={showGauges}
-                  onSaved={(updated) => setItems((current) => current!.map((i) => (i.finding_id === updated.finding_id ? updated : i)))}
+                  onSaved={(updated) => {
+                    setItems((current) => current!.map((i) => (i.finding_id === updated.finding_id ? updated : i)));
+                    if (updated.flag.rule_id === RISK_CONFLICT) onRiskAnswer();
+                  }}
                 />
               </div>
             ))}
@@ -98,22 +114,52 @@ export default function AdvisorReviewQueue({
   );
 }
 
-function FindingCard({ analysisId, item, showGauge, onSaved }: { analysisId: number; item: FindingReview; showGauge: boolean; onSaved: (item: FindingReview) => void }) {
+function FindingCard({ result, item, onSaved }: { result: AnalysisResult; item: FindingReview; onSaved: (item: FindingReview) => void }) {
+  const analysisId = result.analysis_id;
+  const [base, setBase] = useState(item); // The saved review that this draft started from.
   const [status, setStatus] = useState(item.status);
   const [note, setNote] = useState(item.note);
   const [dueDate, setDueDate] = useState(item.due_date ?? "");
+  const [riskAnswer, setRiskAnswer] = useState<RiskAnswer | null>(item.risk_answer);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [conflict, setConflict] = useState(false);
+  const [rejected, setRejected] = useState(false);
   const [savedMessage, setSavedMessage] = useState("");
   // A date belongs to the Follow-up status only; it is kept in the field while switching.
   const due = status === "follow_up" && dueDate ? dueDate : null;
-  const dirty = status !== item.status || note !== item.note || due !== item.due_date;
+  const dirty = status !== base.status || note !== base.note || due !== base.due_date || riskAnswer !== base.risk_answer;
+  if (item.version !== base.version && !dirty) adopt(item);
+  const outdated = item.version !== base.version && dirty;
+  const conflict = rejected || outdated;
+  const asksForAnswer = item.flag.rule_id === RISK_CONFLICT;
+  const missingAnswer = asksForAnswer && status === "resolved" && !riskAnswer;
   const missingNote = status === "resolved" && !note.trim();
-  const blocked = saving || !dirty || conflict || missingNote;
-  const prefix = `review-${item.finding_id}`;
-  const measure = showGauge ? findingMeasure(item.flag) : null;
+  const blocked = saving || !dirty || conflict || missingNote || missingAnswer;
+  const prefix = draftKey(item.finding_id);
+  // Analyses saved before the engine recorded every check have no checks panel to show the measure.
+  const measure = result.summary.rule_checks ? null : findingMeasure(item.flag);
   useUnsaved(prefix, "review notes", dirty);
+
+  function adopt(review: FindingReview) {
+    setBase(review);
+    setStatus(review.status);
+    setNote(review.note);
+    setDueDate(review.due_date ?? "");
+    setRiskAnswer(review.risk_answer);
+  }
+
+  // A confirmed answer and the status Resolved belong together, so choosing one sets the other.
+  function chooseStatus(next: ReviewStatus) {
+    setStatus(next);
+    if (next !== "resolved") setRiskAnswer(null);
+    setSavedMessage("");
+  }
+  function chooseAnswer(next: RiskAnswer | null) {
+    setRiskAnswer(next);
+    if (next) setStatus("resolved");
+    else if (status === "resolved") setStatus("open");
+    setSavedMessage("");
+  }
 
   async function save() {
     if (blocked) return;
@@ -121,8 +167,8 @@ function FindingCard({ analysisId, item, showGauge, onSaved }: { analysisId: num
     setError(null);
     setSavedMessage("");
     try {
-      const saved = await saveReview(analysisId, item.finding_id, { status, note, expected_version: item.version, due_date: due });
-      onSaved({
+      const saved = await saveReview(analysisId, item.finding_id, { status, note, expected_version: base.version, due_date: due, risk_answer: riskAnswer });
+      const updated = {
         ...item,
         ...saved,
         history:
@@ -136,17 +182,17 @@ function FindingCard({ analysisId, item, showGauge, onSaved }: { analysisId: num
                   version: saved.version,
                   created_at: saved.updated_at!,
                   due_date: saved.due_date,
+                  risk_answer: saved.risk_answer,
                 },
                 ...item.history,
               ],
-      });
-      setNote(saved.note);
-      setStatus(saved.status);
-      setDueDate(saved.due_date ?? "");
+      };
+      adopt(updated);
+      onSaved(updated);
       setSavedMessage("Review saved.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save review.");
-      setConflict(e instanceof ReviewSaveError && e.statusCode === 409);
+      setRejected(e instanceof ReviewSaveError && e.statusCode === 409);
     } finally {
       setSaving(false);
     }
@@ -157,11 +203,9 @@ function FindingCard({ analysisId, item, showGauge, onSaved }: { analysisId: num
     try {
       const latest = (await getReviews(analysisId)).find((i) => i.finding_id === item.finding_id);
       if (!latest) throw new Error("Finding no longer available.");
+      adopt(latest);
       onSaved(latest);
-      setNote(latest.note);
-      setStatus(latest.status);
-      setDueDate(latest.due_date ?? "");
-      setConflict(false);
+      setRejected(false);
       setError(null);
       setSavedMessage("Latest saved review loaded.");
     } catch (e) {
@@ -175,7 +219,7 @@ function FindingCard({ analysisId, item, showGauge, onSaved }: { analysisId: num
     <article className="min-w-0 py-6" aria-labelledby={`${prefix}-title`}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 id={`${prefix}-title`} className="mr-1 font-semibold">{item.flag.title}</h3>
-        <SeverityPill severity={item.flag.severity} />
+        {item.set_aside ? <SetAsidePill /> : <SeverityPill severity={item.flag.severity} />}
         <StatusPill status={item.status} />
         {item.due_date && item.status === "follow_up" && <DuePill day={item.due_date} />}
       </div>
@@ -187,7 +231,9 @@ function FindingCard({ analysisId, item, showGauge, onSaved }: { analysisId: num
           </span>
         </div>
       )}
+      {item.set_aside && <p className="mt-2 max-w-prose text-sm">{item.set_aside}</p>}
       <p className="mt-2 max-w-prose text-sm leading-relaxed text-muted">{item.flag.message}</p>
+      {asksForAnswer && <RiskAnswers risk={result.risk} analyzedAt={result.created_at} />}
       <details className="mt-2 text-sm">
         <summary className="w-fit font-medium text-accent-text">Evidence and threshold</summary>
         <div className="mt-2 rounded-md bg-sunken p-4">
@@ -206,16 +252,30 @@ function FindingCard({ analysisId, item, showGauge, onSaved }: { analysisId: num
       </details>
       <div className="mt-4 grid gap-4 sm:grid-cols-[11rem_1fr]">
         <div className="space-y-3">
+          {asksForAnswer && (
+            <div>
+              <label htmlFor={`${prefix}-answer`} className="text-sm font-medium">Which answer applies?</label>
+              <select
+                id={`${prefix}-answer`}
+                aria-describedby={missingAnswer ? `${prefix}-answer-help` : undefined}
+                value={riskAnswer ?? ""}
+                disabled={saving}
+                onChange={(e) => chooseAnswer((e.target.value || null) as RiskAnswer | null)}
+                className="field mt-1"
+              >
+                <option value="">Not confirmed yet</option>
+                {RISK_ANSWERS.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+              {missingAnswer && <p id={`${prefix}-answer-help`} className="mt-1 text-xs text-high">Choose an answer to resolve this finding.</p>}
+            </div>
+          )}
           <div>
             <label htmlFor={`${prefix}-status`} className="text-sm font-medium">Review status</label>
             <select
               id={`${prefix}-status`}
               value={status}
               disabled={saving}
-              onChange={(e) => {
-                setStatus(e.target.value as ReviewStatus);
-                setSavedMessage("");
-              }}
+              onChange={(e) => chooseStatus(e.target.value as ReviewStatus)}
               className="field mt-1"
             >
               {Object.entries(STATUS_LABELS).map(([value, label]) => (
@@ -261,7 +321,7 @@ function FindingCard({ analysisId, item, showGauge, onSaved }: { analysisId: num
                 save();
               }
             }}
-            placeholder="What was discussed, the decision, or the next step"
+            placeholder={asksForAnswer ? "Who confirmed the answer, when and how" : "What was discussed, the decision, or the next step"}
             className="field mt-1 resize-y"
           />
           <p id={`${prefix}-help`} className={`mt-1 text-xs ${missingNote ? "text-high" : "text-faint"}`}>
@@ -269,9 +329,11 @@ function FindingCard({ analysisId, item, showGauge, onSaved }: { analysisId: num
           </p>
         </div>
       </div>
-      {error && (
+      {(error || outdated) && (
         <div className="mt-3">
-          <Alert action={conflict && <button className="btn-secondary" disabled={saving} onClick={reload}>Discard draft and load latest review</button>}>{error}</Alert>
+          <Alert action={conflict && <button className="btn-secondary" disabled={saving} onClick={reload}>Discard draft and load latest review</button>}>
+            {error ?? "This finding was updated elsewhere. Load its latest review before saving."}
+          </Alert>
         </div>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -289,6 +351,7 @@ function FindingCard({ analysisId, item, showGauge, onSaved }: { analysisId: num
                 <p className="text-muted">
                   <span className="font-medium text-ink">{STATUS_LABELS[event.status]}</span> · revision {event.version} · {formatDateTime(event.created_at)}
                   {event.due_date && ` · due ${formatDay(event.due_date)}`}
+                  {event.risk_answer && ` · ${event.risk_answer} confirmed`}
                 </p>
                 <p className="mt-0.5 max-w-prose whitespace-pre-wrap break-words">{event.note || "No note recorded."}</p>
               </li>

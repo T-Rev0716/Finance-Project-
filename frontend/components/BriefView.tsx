@@ -9,7 +9,7 @@ import {
   getBrief,
   regenerateBrief,
 } from "@/lib/api";
-import { describeEvidence, formatDateTime, formatMoney } from "@/lib/format";
+import { describeEvidence, formatDateTime, formatMoney, profileText } from "@/lib/format";
 
 import { SeverityPill } from "./ui";
 
@@ -173,9 +173,9 @@ function BriefBody({ brief }: { brief: Brief }) {
           Total value {formatMoney(s.portfolio_snapshot.total_market_value)} · cost basis{" "}
           {formatMoney(s.portfolio_snapshot.total_cost_basis)} · unrealized G/L{" "}
           {formatMoney(s.portfolio_snapshot.total_unrealized_gain_loss)} ·{" "}
-          {s.portfolio_snapshot.holdings_count} holdings · {s.portfolio_snapshot.risk_tolerance}{" "}
-          profile, goal: {s.portfolio_snapshot.client_goal}. Full allocations and top holdings
-          are on the Portfolio tab and in the exported brief.
+          {s.portfolio_snapshot.holdings_count} holdings · {profileText(s.portfolio_snapshot.risk_tolerance)},
+          goal: {s.portfolio_snapshot.client_goal}. Full allocations and top holdings are on the Portfolio
+          tab and in the exported brief.
         </p>
       </Section>
 

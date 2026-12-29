@@ -85,6 +85,8 @@ export type RuleCheck =
       highest_pct?: number;
       /** What the check leaves out or had to assume. */
       note?: string;
+      /** Sent when the outcome depends on which of several risk answers applies. */
+      waiting_on?: "risk_answer";
       threshold_pct: number;
       /** Dollars above the threshold, sent when the rounded share looks equal to it. */
       above_by?: number;
@@ -121,13 +123,28 @@ export interface Flag {
   evidence: Record<string, unknown>;
 }
 
+export type RiskAnswer = "Conservative" | "Moderate" | "Aggressive";
+export const RISK_ANSWERS: RiskAnswer[] = ["Conservative", "Moderate", "Aggressive"];
+
+/** What each source says about the client's risk tolerance. More than one possible answer means it is still open. */
+export interface RiskState {
+  possible: RiskAnswer[];
+  file: { answer: RiskAnswer; rows: number | null }[];
+  /** False for an older analysis that kept only the first of several answers in the file. */
+  file_complete: boolean;
+  household: { answer: RiskAnswer | null; name: string; version: number; as_of: string; capacity_notes: string } | null;
+  confirmed_at: string | null;
+}
+
 export interface AnalysisResult {
   analysis_id: number;
   engine_version: string;
   source_name: string;
   file_sha256: string;
   client_profile: { risk_tolerance: string; client_goal: string };
+  risk: RiskState;
   summary: PortfolioSummary;
+  /** The findings that count now. Which ones do can depend on the risk answer. */
   flags: Flag[];
   warnings: string[];
   disclaimer: string;
@@ -251,6 +268,7 @@ export async function getAnalysis(id: number): Promise<AnalysisResult> {
       risk_tolerance: stored.risk_tolerance,
       client_goal: stored.client_goal,
     },
+    risk: stored.risk,
     summary: stored.summary,
     flags: stored.flags,
     warnings: stored.warnings,
@@ -316,15 +334,21 @@ export interface ReviewEvent {
   version: number;
   created_at: string;
   due_date: string | null;
+  risk_answer: RiskAnswer | null;
 }
 export interface FindingReview {
   finding_id: string;
   flag: Flag;
+  /** False once it is settled or set aside. It stays listed because work on it was saved. */
+  in_force: boolean;
+  set_aside: string | null;
   status: ReviewStatus;
   note: string;
   version: number;
   updated_at: string | null;
   due_date: string | null;
+  /** The answer that settled a conflict between risk answers. */
+  risk_answer: RiskAnswer | null;
   history: ReviewEvent[];
 }
 export async function getReviews(analysisId: number): Promise<FindingReview[]> {
@@ -336,8 +360,8 @@ export class ReviewSaveError extends Error {
   constructor(message: string, public statusCode: number) { super(message); }
 }
 export async function saveReview(analysisId: number, findingId: string, update: {
-  status: ReviewStatus; note: string; expected_version: number; due_date: string | null;
-}): Promise<Omit<FindingReview, "flag" | "history">> {
+  status: ReviewStatus; note: string; expected_version: number; due_date: string | null; risk_answer: RiskAnswer | null;
+}): Promise<Pick<FindingReview, "status" | "note" | "version" | "updated_at" | "due_date" | "risk_answer">> {
   const response = await apiFetch(`/analyses/${analysisId}/reviews/${findingId}`, {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(update),
   });

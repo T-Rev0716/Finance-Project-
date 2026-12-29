@@ -42,7 +42,7 @@ export default function ClientReportBuilder({
   sourcesToken,
 }: {
   analysisId: number;
-  /** Incremented by the workspace when report sources change elsewhere (e.g. a household is attached). */
+  /** Goes up when a source of the report changes elsewhere: a household is attached or a risk answer confirmed. */
   sourcesToken: number;
 }) {
   const [defaults, setDefaults] = useState<DraftDefaults | null>(null);

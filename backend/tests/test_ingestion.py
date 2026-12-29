@@ -80,7 +80,7 @@ def test_case_insensitive_normalization():
     assert portfolio.risk_tolerance == "Moderate"
 
 
-def test_mixed_risk_tolerance_warns():
+def test_mixed_risk_tolerance_is_left_open():
     csv = make_csv(
         [
             "VTI,Vanguard,Equity,Diversified,10,5000,1000,Taxable,Moderate,Growth",
@@ -88,5 +88,6 @@ def test_mixed_risk_tolerance_warns():
         ]
     )
     portfolio = load_portfolio(csv)
-    assert portfolio.risk_tolerance == "Moderate"
-    assert any("Multiple risk_tolerance" in w for w in portfolio.warnings)
+    assert portfolio.risk_tolerance == "To be confirmed"
+    assert portfolio.risk_answers == [{"answer": "Moderate", "rows": 1}, {"answer": "Aggressive", "rows": 1}]
+    assert portfolio.warnings == []  # The conflict is a finding of its own. See test_risk_answers.py.

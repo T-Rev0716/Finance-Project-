@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
 from . import ENGINE_VERSION, allocations, db, reviews, households, reports, security
-from .brief import GENERATORS, brief_to_html, brief_to_markdown, generate_brief, resolve_generator
+from .brief import GENERATORS, brief_to_html, brief_to_markdown, generate_brief, is_current, resolve_generator
 from .ingestion import IngestionError
 from .llm import LLMConfig
 from .pdf_export import PdfRenderError, html_to_pdf_bytes
@@ -91,19 +91,20 @@ def get_analysis(analysis_id: int) -> dict:
     result = db.get_analysis(DB_PATH, analysis_id)
     if result is None:
         raise HTTPException(status_code=404, detail=f"Analysis {analysis_id} not found.")
+    del result["findings"]  # The reviews route returns them with their review status.
     return result
 
 
 def _get_or_generate_brief(
     analysis_id: int, regenerate: bool = False, generator: str | None = None
 ) -> dict:
-    if not regenerate:
-        stored = db.get_latest_brief(DB_PATH, analysis_id)
-        if stored is not None:
-            return stored
     analysis = db.get_analysis(DB_PATH, analysis_id)
     if analysis is None:
         raise HTTPException(status_code=404, detail=f"Analysis {analysis_id} not found.")
+    if not regenerate:
+        stored = db.get_latest_brief(DB_PATH, analysis_id)
+        if stored is not None and is_current(stored, analysis):
+            return stored
     brief = generate_brief(analysis, generator=generator)
     db.save_brief(DB_PATH, analysis_id, brief)
     return brief
@@ -111,7 +112,8 @@ def _get_or_generate_brief(
 
 @app.get("/analyses/{analysis_id}/brief")
 def get_brief(analysis_id: int) -> dict:
-    """Return the brief for an analysis, generating and storing it on first request."""
+    """Return the brief for an analysis. It is written and stored on the first request, and again
+    after the client's risk answer has changed."""
     return _get_or_generate_brief(analysis_id)
 
 
@@ -193,6 +195,8 @@ def save_finding_review(analysis_id: int, finding_id: str, update: reviews.Revie
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except reviews.ReviewConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except reviews.ReviewInvalid as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/worklist")

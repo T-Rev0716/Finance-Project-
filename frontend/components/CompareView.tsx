@@ -32,7 +32,12 @@ function classesIn(holdings: Holding[], scope: string) {
 }
 
 /** Advisor-entered targets against the analyzed file. All arithmetic comes from the server. */
-export default function CompareView({ analysisId, holdings }: { analysisId: number; holdings: Holding[] }) {
+export default function CompareView({ analysisId, holdings, revision }: {
+  analysisId: number;
+  holdings: Holding[];
+  /** Goes up when the risk answer changes, which decides whether the equity threshold applies. */
+  revision: number;
+}) {
   const accounts = useMemo(() => [...new Set(holdings.map((h) => h.account_type))].sort(), [holdings]);
   const [scope, setScope] = useState(WHOLE_FILE);
   const [targets, setTargets] = useState<TargetRow[]>(() => currentAsTargets(classesIn(holdings, WHOLE_FILE)));
@@ -52,7 +57,8 @@ export default function CompareView({ analysisId, holdings }: { analysisId: numb
   const valid = parsed.every((p) => p !== null);
   const sum = parsed.reduce<number>((total, p) => total + (p ?? 0), 0);
   const ready = valid && sum === 10000;
-  const key = JSON.stringify({ scope, targets });
+  const request = JSON.stringify({ scope, targets });
+  const key = `${revision} ${request}`;
   useUnsaved(`compare-${analysisId}`, "allocation comparison", touched);
 
   useEffect(() => {
@@ -69,7 +75,7 @@ export default function CompareView({ analysisId, holdings }: { analysisId: numb
     if (!ready) return;
     let active = true;
     const timer = setTimeout(() => {
-      previewComparison(analysisId, JSON.parse(key))
+      previewComparison(analysisId, JSON.parse(request))
         .then((result) => active && setPreview({ key, result }))
         .catch((e) => active && setPreview({ key, error: e instanceof Error ? e.message : "The comparison could not be calculated." }));
     }, 250);
@@ -77,7 +83,7 @@ export default function CompareView({ analysisId, holdings }: { analysisId: numb
       active = false;
       clearTimeout(timer);
     };
-  }, [analysisId, key, ready]);
+  }, [analysisId, key, request, ready]);
 
   function edit(action: () => void) {
     action();

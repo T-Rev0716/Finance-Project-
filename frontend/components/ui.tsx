@@ -22,6 +22,10 @@ export function SeverityPill({ severity }: { severity: Flag["severity"] }) {
   return <span className={`${PILL} ${SEVERITY[severity].className}`}>{SEVERITY[severity].label}</span>;
 }
 
+export function SetAsidePill() {
+  return <span className={`${PILL} bg-sunken text-muted`}>Set aside</span>;
+}
+
 const STATUS_CLASS: Record<ReviewStatus, string> = {
   open: "bg-sunken text-muted",
   discussed: "bg-info-soft text-info",

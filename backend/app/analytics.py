@@ -9,6 +9,7 @@ import pandas as pd
 from .classification import OUTSIDE, exposure, sector_of
 from .ingestion import Portfolio
 from .limits import dollars, percent
+from .wording import usual
 
 TOP_HOLDINGS_COUNT = 5
 
@@ -30,18 +31,17 @@ def build_summary(portfolio: Portfolio) -> dict:
 
     by_ticker = (
         df.groupby("ticker")
-        .agg(security_name=("security_name", "first"),
-             asset_class=("asset_class", "first"),
-             value=("market_value_cents", "sum"),
+        .agg(value=("market_value_cents", "sum"),
              gain=("unrealized_gain_loss_cents", "sum"))
         .reset_index()
         .sort_values(["value", "ticker"], ascending=[False, True])
     )
+    names, classes = (usual(zip(df["ticker"], df[column])) for column in ("security_name", "asset_class"))
     top_holdings = [
         {
             "ticker": row.ticker,
-            "security_name": row.security_name,
-            "asset_class": row.asset_class,
+            "security_name": names[row.ticker],
+            "asset_class": classes[row.ticker],
             "market_value": dollars(row.value),
             "weight_pct": percent(row.value, total),
             "unrealized_gain_loss": dollars(row.gain),
@@ -75,6 +75,8 @@ def build_summary(portfolio: Portfolio) -> dict:
         "total_unrealized_gain_loss": dollars(total - cost),
         "total_unrealized_gain_loss_pct": percent(total - cost, cost) if cost > 0 else None,
         "holdings_count": int(len(df)),
+        "risk_answers": portfolio.risk_answers,
+        "client_goals": portfolio.client_goals,
         # The file's label, and what the checks count it as.
         "asset_allocation": [{**item, "counted_as": exposure(item["name"])}
                              for item in _allocation_by(df, "asset_class", total)],

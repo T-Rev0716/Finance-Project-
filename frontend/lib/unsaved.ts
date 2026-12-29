@@ -17,6 +17,10 @@ export function useUnsaved(key: string, label: string, dirty: boolean): void {
   }, [key, label, dirty]);
 }
 
+export function isUnsaved(key: string): boolean {
+  return drafts.has(key);
+}
+
 /** True when nothing is unsaved, or the advisor agrees to discard it. */
 export function confirmLeave(): boolean {
   if (drafts.size === 0) return true;
