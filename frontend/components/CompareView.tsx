@@ -12,6 +12,7 @@ import {
   listComparisons,
   previewComparison,
   saveComparison,
+  tidyLabel,
   toHundredths,
 } from "@/lib/comparisons";
 import { formatDateTime, formatMoney, signedMoney } from "@/lib/format";
@@ -90,7 +91,7 @@ export default function CompareView({ analysisId, holdings }: { analysisId: numb
     });
   }
   function addClass() {
-    const label = newClass.trim().toLowerCase().replace(/(^|[^\p{L}])(\p{L})/gu, (_, before, letter) => before + letter.toUpperCase());
+    const label = tidyLabel(newClass);
     if (!label || targets.some((t) => t.asset_class.toLowerCase() === label.toLowerCase())) return;
     edit(() => setTargets([...targets, { asset_class: label, target_pct: "0" }]));
     setNewClass("");
@@ -233,8 +234,9 @@ export default function CompareView({ analysisId, holdings }: { analysisId: numb
   );
 }
 
-function side(exceeds: boolean, when: string, pct: string, aboveBy?: string) {
-  return `${exceeds ? "above" : "within"} it ${when} (${pct}%${aboveBy ? `, by ${formatMoney(Number(aboveBy), true)}` : ""})`;
+function side(exceeds: boolean | null, when: string, pct: string, highest?: string, aboveBy?: string) {
+  const verdict = exceeds === null ? `cannot tell ${when}` : `${exceeds ? "above" : "within"} it ${when}`;
+  return `${verdict} (${pct}%${highest ? ` to ${highest}%` : ""}${aboveBy ? `, by ${formatMoney(Number(aboveBy), true)}` : ""})`;
 }
 
 function ResultBody({ result }: { result: ComparisonResult }) {
@@ -292,7 +294,9 @@ function ResultBody({ result }: { result: ComparisonResult }) {
           {result.thresholds.map((t) => (
             <li key={t.rule_id}>
               <span className="font-medium">{t.label}</span>, {Number(t.threshold_pct)}% review threshold:{" "}
-              {side(t.current_exceeds, "today", t.current_pct, t.current_above_by)}, {side(t.target_exceeds, "at the target", t.target_pct)}.
+              {side(t.current_exceeds, "today", t.current_pct, t.current_highest_pct, t.current_above_by)},{" "}
+              {side(t.target_exceeds, "at the target", t.target_pct, t.target_highest_pct)}.
+              {(t.current_exceeds === null || t.target_exceeds === null) && " An asset class label leaves this open."}
             </li>
           ))}
         </ul>

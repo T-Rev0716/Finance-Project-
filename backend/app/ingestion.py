@@ -15,7 +15,9 @@ from io import BytesIO, StringIO
 
 import pandas as pd
 
+from .classification import tidy_label
 from .limits import to_cents
+from .wording import listed
 
 REQUIRED_COLUMNS = [
     "ticker",
@@ -85,11 +87,7 @@ def _number(value) -> Decimal | None:
 
 
 def _row_list(rows: list[int]) -> str:
-    """rows 2 and 4; rows 2, 3 and 5; long lists end with "and 20 more"."""
-    shown, more = rows[:ROWS_LISTED], len(rows) - ROWS_LISTED
-    items = [str(n) for n in shown] + ([f"{more} more"] if more > 0 else [])
-    joined = f"{', '.join(items[:-1])} and {items[-1]}" if len(items) > 1 else items[0]
-    return f"file row{'s' if len(rows) > 1 else ''} {joined}"
+    return f"file row{'s' if len(rows) > 1 else ''} {listed(rows, ROWS_LISTED)}"
 
 
 def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
@@ -136,7 +134,7 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
 
     df["ticker"] = df["ticker"].str.upper()
 
-    df["asset_class"] = df["asset_class"].str.title()
+    df["asset_class"] = df["asset_class"].map(tidy_label)
     df["risk_tolerance"] = df["risk_tolerance"].str.title()
     df["account_type"] = df["account_type"].map(_normalize_account_type)
 

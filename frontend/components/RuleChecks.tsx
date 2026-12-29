@@ -6,6 +6,7 @@ import { ThresholdGauge } from "./ui";
 const OUTCOME: Record<RuleCheck["status"], { label: string; className: string }> = {
   exceeded: { label: "Above threshold", className: "text-high" },
   within: { label: "Within threshold", className: "text-good" },
+  undetermined: { label: "Cannot tell from the file", className: "text-medium" },
   not_applicable: { label: "Does not apply", className: "text-faint" },
   noted: { label: "Noted", className: "text-info" },
   clear: { label: "None found", className: "text-good" },
@@ -13,7 +14,7 @@ const OUTCOME: Record<RuleCheck["status"], { label: string; className: string }>
 
 /** Every rule that ran, so a quiet result reads as "checked", not "missing". */
 export default function RuleChecks({ checks, riskTolerance }: { checks: RuleCheck[]; riskTolerance: string }) {
-  const raised = checks.filter((c) => c.status === "exceeded" || c.status === "noted").length;
+  const raised = checks.filter((c) => ["exceeded", "undetermined", "noted"].includes(c.status)).length;
   return (
     <section className="panel" aria-label="Review checks">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
@@ -39,6 +40,7 @@ export default function RuleChecks({ checks, riskTolerance }: { checks: RuleChec
               {"measured_pct" in check ? (
                 <ThresholdGauge
                   measured={check.measured_pct}
+                  highest={check.highest_pct}
                   limit={check.threshold_pct}
                   exceeded={check.status === "exceeded"}
                   muted={check.status === "not_applicable"}
@@ -54,7 +56,8 @@ export default function RuleChecks({ checks, riskTolerance }: { checks: RuleChec
             <div className="text-right text-sm tabular-nums">
               {"measured_pct" in check && (
                 <span className="font-medium">
-                  {formatShare(check.measured_pct, check.threshold_pct)} <span className="ml-1 font-normal text-muted">limit {formatPct(check.threshold_pct, 0)}</span>
+                  {formatShare(check.measured_pct, check.threshold_pct)}
+                  {check.highest_pct !== undefined && ` to ${formatShare(check.highest_pct, check.threshold_pct)}`} <span className="ml-1 font-normal text-muted">limit {formatPct(check.threshold_pct, 0)}</span>
                 </span>
               )}
               <span className={`block text-xs font-medium ${OUTCOME[check.status].className}`}>

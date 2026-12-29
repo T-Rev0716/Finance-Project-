@@ -23,7 +23,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import db, rules
-from .limits import dollars, exceeds, hidden_excess, percent, to_cents
+from .classification import CASH, EQUITY, bounds, tidy_label
+from .limits import dollars, hidden_excess, outcome, percent, to_cents
 
 WHOLE_FILE = "all"
 HUNDRED = Decimal(100)
@@ -53,7 +54,7 @@ class ComparisonInput(_Model):
     @model_validator(mode="after")
     def complete_and_unique(self):
         for target in self.targets:
-            target.asset_class = target.asset_class.title()  # Same normalization as ingestion.
+            target.asset_class = tidy_label(target.asset_class)  # Same spelling as in an uploaded file.
         names = [t.asset_class for t in self.targets]
         if len(names) != len(set(names)):
             raise ValueError("Enter each asset class once.")
@@ -81,14 +82,21 @@ def _two_places(value) -> str:
     return f"{float(value):.2f}"
 
 
-def _threshold(rule_id: str, label: str, limit: float, asset_class: str,
+def _side(side: str, amounts: dict, wanted: str, whole: int, limit: float) -> dict:
+    """One side of a threshold. Exceeds is None, and a highest share is given, when a label leaves it open."""
+    low, high = bounds(amounts.items(), wanted)
+    return {
+        f"{side}_pct": _two_places(percent(low, whole)), f"{side}_exceeds": outcome(low, high, whole, limit),
+        **({} if high == low else {f"{side}_highest_pct": _two_places(percent(high, whole))}),
+    }
+
+
+def _threshold(rule_id: str, label: str, limit: float, wanted: str,
                current: dict[str, int], total: int, targets: dict[str, Fraction]) -> dict:
-    value, target = current.get(asset_class, 0), targets.get(asset_class, 0)
-    hidden = hidden_excess(value, total, limit)
+    hidden = hidden_excess(bounds(current.items(), wanted)[0], total, limit)
     return {
         "rule_id": rule_id, "label": label, "threshold_pct": _two_places(limit),
-        "current_pct": _two_places(percent(value, total)), "target_pct": _two_places(target),
-        "current_exceeds": exceeds(value, total, limit), "target_exceeds": exceeds(target, 100, limit),
+        **_side("current", current, wanted, total, limit), **_side("target", targets, wanted, 100, limit),
         **({} if hidden is None else {"current_above_by": _two_places(hidden)}),
     }
 
@@ -103,8 +111,8 @@ def compute(analysis: dict, request: ComparisonInput) -> dict:
 
     current: dict[str, int] = {}  # Cents per asset class.
     for holding in holdings:
-        cents, _ = to_cents(holding["market_value"])
-        current[holding["asset_class"]] = current.get(holding["asset_class"], 0) + cents
+        name, (cents, _) = tidy_label(holding["asset_class"]), to_cents(holding["market_value"])
+        current[name] = current.get(name, 0) + cents
     total = sum(current.values())
     if total <= 0:
         raise ComparisonInvalid("The selected holdings have no market value to compare.")
@@ -133,11 +141,10 @@ def compute(analysis: dict, request: ComparisonInput) -> dict:
     thresholds = []
     if request.scope == WHOLE_FILE:
         thresholds.append(_threshold("cash_drag", "Cash", rules.CASH_DRAG_MIN_PCT,
-                                     rules.CASH_ASSET_CLASS, current, total, targets))
+                                     CASH, current, total, targets))
         if analysis["risk_tolerance"] == "Conservative":
             thresholds.append(_threshold("risk_tolerance_mismatch", "Equity (Conservative profile)",
-                                         rules.CONSERVATIVE_EQUITY_MAX_PCT, rules.EQUITY_ASSET_CLASS,
-                                         current, total, targets))
+                                         rules.CONSERVATIVE_EQUITY_MAX_PCT, EQUITY, current, total, targets))
     return {
         "analysis_id": analysis["id"], "scope": request.scope, "scope_value": _two_places(dollars(total)),
         "holdings_in_scope": len(holdings), "available_scopes": accounts, "rows": rows,

@@ -6,6 +6,7 @@ data lookups, no estimates. Percentages are of total portfolio market value.
 
 import pandas as pd
 
+from .classification import exposure
 from .ingestion import Portfolio
 from .limits import dollars, percent
 
@@ -69,7 +70,9 @@ def build_summary(portfolio: Portfolio) -> dict:
         "total_unrealized_gain_loss": dollars(total - cost),
         "total_unrealized_gain_loss_pct": percent(total - cost, cost) if cost > 0 else None,
         "holdings_count": int(len(df)),
-        "asset_allocation": _allocation_by(df, "asset_class", total),
+        # The file's label, and what the checks count it as.
+        "asset_allocation": [{**item, "counted_as": exposure(item["name"])}
+                             for item in _allocation_by(df, "asset_class", total)],
         "sector_allocation": _allocation_by(df, "sector", total),
         "account_type_allocation": _allocation_by(df, "account_type", total),
         "top_holdings": top_holdings,

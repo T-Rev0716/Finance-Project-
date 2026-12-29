@@ -61,7 +61,14 @@ function AssetBar({ items }: { items: AllocationItem[] }) {
           <div key={i.name} className="flex items-center gap-3 py-2">
             <dt className="flex min-w-0 flex-1 items-center gap-2">
               <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: color(i.name) }} />
-              {i.name}
+              <span className="min-w-0">
+                {i.name}
+                {i.counted_as && i.counted_as !== i.name && (
+                  <span className="block text-xs text-muted">
+                    {i.counted_as === "Unclassified" ? "Not settled by this label: confirm what it holds" : `Counted as ${i.counted_as.toLowerCase()} in the checks`}
+                  </span>
+                )}
+              </span>
             </dt>
             <dd className="text-muted tabular-nums">{formatMoney(i.market_value)}</dd>
             <dd className="w-14 text-right font-medium tabular-nums">{formatPct(i.weight_pct)}</dd>

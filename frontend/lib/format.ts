@@ -60,6 +60,9 @@ const EVIDENCE_LABELS: Record<string, string> = {
   cost_basis: "Cost basis",
   unrealized_gain_loss: "Unrealized gain/loss",
   above_by: "Above the threshold by",
+  asset_classes: "Labels in the file",
+  unclassified_market_value: "Value under these labels",
+  undecided_checks: "Checks left undecided",
 };
 
 /** Rule evidence as label/value pairs. Unknown keys still appear, so nothing is hidden. */

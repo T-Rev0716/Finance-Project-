@@ -45,6 +45,26 @@ def api_client():
 
     return TestClient(main.app, headers=AUTH_HEADERS)
 
+
+
+def save_old_analysis(db_path, source_name: str, *, with_brief: bool = False) -> int:
+    """Insert an analysis exactly as engine 0.2.0 stored it (recorded with that version's code)."""
+    import json
+    from unittest import mock
+
+    from app import db
+
+    records = json.loads((BACKEND_DIR / "tests" / "data" / "saved_by_engine_0_2_0.json").read_text())
+    record = next(r for r in records if r["source_name"] == source_name)
+    with mock.patch.object(db, "ENGINE_VERSION", record["engine_version"]):
+        analysis_id = db.save_analysis(
+            db_path, file_sha256_hex=record["file_sha256"],
+            **{k: record[k] for k in ("source_name", "risk_tolerance", "client_goal", "summary", "flags", "warnings")})
+    if with_brief:
+        db.save_brief(db_path, analysis_id, {**record["brief"], "analysis_id": analysis_id})
+    return analysis_id
+
+
 HEADER = (
     "ticker,security_name,asset_class,sector,shares,market_value,"
     "cost_basis,account_type,risk_tolerance,client_goal"

@@ -52,6 +52,8 @@ export interface AllocationItem {
   name: string;
   market_value: number;
   weight_pct: number;
+  /** What the checks count an asset class as. Absent on sectors, accounts and older analyses. */
+  counted_as?: string;
 }
 
 export interface TopHolding {
@@ -73,9 +75,11 @@ export type RuleCheck =
   | {
       rule_id: string;
       name: string;
-      status: "exceeded" | "within" | "not_applicable";
+      status: "exceeded" | "within" | "undetermined" | "not_applicable";
       subject: string | null;
       measured_pct: number;
+      /** Sent when a label in the file leaves an amount open: measured_pct is then the lowest share. */
+      highest_pct?: number;
       threshold_pct: number;
       /** Dollars above the threshold, sent when the rounded share looks equal to it. */
       above_by?: number;

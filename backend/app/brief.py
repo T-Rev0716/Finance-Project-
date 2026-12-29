@@ -15,7 +15,9 @@ Deterministic remains the default; no external API keys are required.
 from datetime import datetime, timezone
 
 from . import ENGINE_VERSION, compliance
+from .classification import UNCLASSIFIED
 from .limits import above
+from .wording import listed, quoted
 
 DEFAULT_GENERATOR = "deterministic-v1"
 
@@ -95,6 +97,13 @@ def _talking_point(flag: dict) -> str:
             f"{ev['account_type']} account, which shows an unrealized loss of "
             f"{_money(abs(ev['unrealized_gain_loss']))}."
         )
+    if rule_id == "classification_needed":
+        labels = ev["asset_classes"]
+        return (
+            f"Confirm what {listed(ev['tickers'])} contain{'s' if len(ev['tickers']) == 1 else ''}. The file's "
+            f"label{'' if len(labels) == 1 else 's'} {listed(quoted(labels))} "
+            f"{'leaves' if len(labels) == 1 else 'leave'} a check undecided: {listed(ev['undecided_checks'])}."
+        )
     return f"Review the item flagged by rule {rule_id}."
 
 
@@ -112,6 +121,9 @@ _DISCUSSION_QUESTIONS = {
     "tax_review_taxable_loss": (
         "Would you like to include your tax professional in a review of the taxable account positions?"
     ),
+    "classification_needed": (
+        "Do you have a recent statement or fund document that shows what these holdings invest in?"
+    ),
 }
 
 _FOLLOW_UPS = {
@@ -123,9 +135,26 @@ _FOLLOW_UPS = {
         "Encourage review with a qualified tax professional before any tax-related decisions "
         "are considered."
     ),
+    "classification_needed": (
+        "Confirm the unclear labels with the custodian or the fund documents, correct the file and analyze it again."
+    ),
 }
 
 _SEVERITY_LABEL = {"high": "high", "medium": "medium", "info": "informational"}
+
+
+def _label_notes(summary: dict) -> list[str]:
+    """How the checks read the file's own asset class labels. Older records do not say."""
+    read = [(a["name"], a["counted_as"]) for a in summary["asset_allocation"] if a.get("counted_as", a["name"]) != a["name"]]
+    counted: dict[str, list[str]] = {}
+    for name, kind in read:
+        counted.setdefault(kind, []).append(name)
+    notes = [f"The checks count the file's label{'' if len(names) == 1 else 's'} {listed(quoted(names), 10)} as {kind.lower()}."
+             for kind, names in counted.items() if kind != UNCLASSIFIED]
+    if unknown := counted.get(UNCLASSIFIED):
+        notes.append(f"The file's label{'' if len(unknown) == 1 else 's'} {listed(quoted(unknown), 10)} "
+                     f"{'does' if len(unknown) == 1 else 'do'} not settle the asset class. The checks give a range instead of zero.")
+    return notes
 
 
 def _deterministic_brief(analysis: dict) -> dict:
@@ -213,6 +242,7 @@ def _deterministic_brief(analysis: dict) -> dict:
         f"All figures come solely from the uploaded file (SHA-256 {analysis['file_sha256']}).",
         f"Analysis was computed on {_when(analysis['created_at'])} with engine v{analysis['engine_version']}.",
         "Percentages are computed against total portfolio market value as reported in the file.",
+        *_label_notes(summary),
         "Review thresholds: single holding > 20%, sector > 35%, cash > 10%, "
         "Conservative profile equity > 60%, unrealized loss in a taxable account.",
         "Tax review considerations are limited to taxable accounts; retirement accounts are "

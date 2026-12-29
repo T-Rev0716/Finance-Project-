@@ -30,8 +30,12 @@ export interface ComparisonResult {
     threshold_pct: string;
     current_pct: string;
     target_pct: string;
-    current_exceeds: boolean;
-    target_exceeds: boolean;
+    /** Sent when a label leaves an amount open: the _pct beside it is then the lowest share. */
+    current_highest_pct?: string;
+    target_highest_pct?: string;
+    /** null: the answer depends on a label that does not settle the asset class. */
+    current_exceeds: boolean | null;
+    target_exceeds: boolean | null;
     /** Dollars above the threshold, sent when the rounded share looks equal to it. */
     current_above_by?: string;
   }[];
@@ -73,6 +77,14 @@ export const saveComparison = (analysisId: number, input: SavedComparison["input
 
 export const listComparisons = async (analysisId: number) =>
   (await request<{ comparisons: SavedComparison[] }>(`/analyses/${analysisId}/comparisons`)).comparisons;
+
+/** The spelling the server gives an asset class: "us equity" and "US EQUITY" are both "US Equity". */
+export function tidyLabel(text: string): string {
+  return text.trim().split(/\s+/).join(" ").replace(/\p{L}+('\p{L}+)?/gu, (word) => {
+    const acronym = /^(ADR|CD|ETF|ETN|EU|MBS|MLP|REIT|TIPS|UK|US|USD)(S?)$/i.exec(word);
+    return acronym ? acronym[1].toUpperCase() + acronym[2].toLowerCase() : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  });
+}
 
 /** Percent text to whole hundredths ("12.5" -> 1250), or null if it is not a valid target. */
 export function toHundredths(text: string): number | null {

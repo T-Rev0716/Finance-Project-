@@ -43,6 +43,13 @@ def exceeds(part, whole, limit_pct) -> bool:
     return _exact(part) * 100 > _exact(limit_pct) * _exact(whole)
 
 
+def outcome(low, high, whole, limit_pct) -> bool | None:
+    """True above the limit, False within it, None when it depends on what the file leaves open."""
+    if exceeds(low, whole, limit_pct):
+        return True
+    return None if exceeds(high, whole, limit_pct) else False
+
+
 def hidden_excess(part, whole, limit_pct) -> float | None:
     """Dollars above the limit when the rounded share looks exactly equal to it, else None.
 

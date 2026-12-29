@@ -64,11 +64,14 @@ export function Loading({ children }: { children: ReactNode }) {
  */
 export function ThresholdGauge({
   measured,
+  highest = measured,
   limit,
   exceeded,
   muted = false,
 }: {
   measured: number;
+  /** Upper end of the range when a label in the file leaves an amount open. */
+  highest?: number;
   limit: number;
   exceeded: boolean;
   muted?: boolean;
@@ -77,13 +80,16 @@ export function ThresholdGauge({
   return (
     <div
       role="img"
-      aria-label={`${formatShare(measured, limit)} measured, ${formatPct(limit)} review threshold`}
+      aria-label={`${formatShare(measured, limit)}${highest > measured ? ` to ${formatShare(highest, limit)}` : ""} measured, ${formatPct(limit)} review threshold`}
       className="relative h-7"
     >
       <div
         className="absolute inset-x-0 top-2 h-3 rounded-r-sm bg-sunken"
         style={{ backgroundImage: "linear-gradient(to right, var(--line) 1px, transparent 1px)", backgroundSize: "10% 100%" }}
       />
+      {highest > measured && (
+        <div className="absolute left-0 top-2 h-3 rounded-r-[4px] opacity-35" style={{ width: `${Math.min(highest, 100)}%`, background: fill }} />
+      )}
       <div className="absolute left-0 top-2 h-3 rounded-r-[4px]" style={{ width: `${Math.min(Math.max(measured, 0.4), 100)}%`, background: fill }} />
       <div className="absolute inset-y-0.5 border-l-2 border-dashed border-ink" style={{ left: `calc(${limit}% - 1px)` }} />
     </div>
