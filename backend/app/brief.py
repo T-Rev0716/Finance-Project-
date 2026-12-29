@@ -15,8 +15,7 @@ Deterministic remains the default; no external API keys are required.
 from datetime import datetime, timezone
 
 from . import ENGINE_VERSION, compliance
-from .classification import UNCLASSIFIED
-from .limits import above
+from .classification import FUND, NOT_BROKEN_DOWN, OUTSIDE, UNCLASSIFIED
 from .wording import listed, quoted
 
 DEFAULT_GENERATOR = "deterministic-v1"
@@ -68,18 +67,22 @@ def _when(iso: str) -> str:
     return f"{moment:%B} {moment.day}, {moment:%Y at %H:%M} UTC"
 
 
+def _above(evidence: dict) -> str:
+    return "above" if evidence.get("above_by") is None else f"{_money(evidence['above_by'])} above"
+
+
 def _talking_point(flag: dict) -> str:
     ev = flag["evidence"]
     rule_id = flag["rule_id"]
     if rule_id == "concentration_single_holding":
         return (
             f"Review position sizing for {ev['security_name']} ({ev['ticker']}), which represents "
-            f"{ev['weight_pct']}% of portfolio value, {above(ev.get('above_by'))} the 20% review threshold."
+            f"{ev['weight_pct']}% of portfolio value, {_above(ev)} the 20% review threshold."
         )
     if rule_id == "concentration_sector":
         return (
             f"Evaluate diversification across sectors: {ev['sector']} represents "
-            f"{ev['weight_pct']}% of portfolio value, {above(ev.get('above_by'))} the 35% review threshold."
+            f"{ev['weight_pct']}% of portfolio value, {_above(ev)} the 35% review threshold."
         )
     if rule_id == "cash_drag":
         return (
@@ -98,7 +101,7 @@ def _talking_point(flag: dict) -> str:
             f"{_money(abs(ev['unrealized_gain_loss']))}."
         )
     if rule_id == "classification_needed":
-        labels = ev["asset_classes"]
+        labels = list(dict.fromkeys([*ev.get("asset_classes", []), *ev.get("sectors", [])]))
         return (
             f"Confirm what {listed(ev['tickers'])} contain{'s' if len(ev['tickers']) == 1 else ''}. The file's "
             f"label{'' if len(labels) == 1 else 's'} {listed(quoted(labels))} "
@@ -143,8 +146,8 @@ _FOLLOW_UPS = {
 _SEVERITY_LABEL = {"high": "high", "medium": "medium", "info": "informational"}
 
 
-def _label_notes(summary: dict) -> list[str]:
-    """How the checks read the file's own asset class labels. Older records do not say."""
+def _reading_notes(summary: dict) -> list[str]:
+    """How the checks read the file's own words. Older records do not say."""
     read = [(a["name"], a["counted_as"]) for a in summary["asset_allocation"] if a.get("counted_as", a["name"]) != a["name"]]
     counted: dict[str, list[str]] = {}
     for name, kind in read:
@@ -154,6 +157,18 @@ def _label_notes(summary: dict) -> list[str]:
     if unknown := counted.get(UNCLASSIFIED):
         notes.append(f"The file's label{'' if len(unknown) == 1 else 's'} {listed(quoted(unknown), 10)} "
                      f"{'does' if len(unknown) == 1 else 'do'} not settle the asset class. The checks give a range instead of zero.")
+    held = summary.get("holdings", [])
+    if funds := sorted({h["ticker"] for h in held if h.get("type_source") == "name" and h["security_type"] == FUND}):
+        notes.append(f"Read as funds from the security name, so left out of the single-company check: {listed(funds, 10)}.")
+    if assumed := sorted({h["ticker"] for h in held if h.get("type_source") == "assumed"}):
+        notes.append(f"The file gives no security type for {listed(assumed, 10)}, so "
+                     f"{'it is' if len(assumed) == 1 else 'each is'} read as one holding, not a fund.")
+    sectors = [(s["name"], s.get("counted_as")) for s in summary["sector_allocation"]]
+    if skipped := [name for name, kind in sectors if kind in (NOT_BROKEN_DOWN, OUTSIDE)]:
+        notes.append(f"The sector check covers recognized sectors, so it does not measure {listed(quoted(skipped), 10)}.")
+    if unknown := [name for name, kind in sectors if kind == UNCLASSIFIED]:
+        notes.append(f"{listed(quoted(unknown), 10)} {'is not a sector' if len(unknown) == 1 else 'are not sectors'} this review "
+                     "recognizes. The sector check gives a range instead of zero.")
     return notes
 
 
@@ -242,7 +257,7 @@ def _deterministic_brief(analysis: dict) -> dict:
         f"All figures come solely from the uploaded file (SHA-256 {analysis['file_sha256']}).",
         f"Analysis was computed on {_when(analysis['created_at'])} with engine v{analysis['engine_version']}.",
         "Percentages are computed against total portfolio market value as reported in the file.",
-        *_label_notes(summary),
+        *_reading_notes(summary),
         "Review thresholds: single holding > 20%, sector > 35%, cash > 10%, "
         "Conservative profile equity > 60%, unrealized loss in a taxable account.",
         "Tax review considerations are limited to taxable accounts; retirement accounts are "

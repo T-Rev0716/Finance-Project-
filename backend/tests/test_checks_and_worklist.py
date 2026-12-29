@@ -44,8 +44,10 @@ def test_checks_agree_with_findings_for_every_rule(simple_csv):
 def test_check_details(simple_csv):
     checks = {c["rule_id"]: c for c in run_checks(load_portfolio((SAMPLES_DIR / "growth_concentrated.csv").read_bytes()))}
     assert checks["concentration_single_holding"] == {
-        "rule_id": "concentration_single_holding", "name": "Largest single holding", "status": "exceeded",
-        "subject": "NVDA", "measured_pct": 24.0, "threshold_pct": 20.0}
+        "rule_id": "concentration_single_holding", "name": "Largest single company", "status": "exceeded",
+        "subject": "NVDA", "measured_pct": 24.0, "threshold_pct": 20.0,
+        "note": "31.7% is in funds, which this check leaves out. "
+                "The file does not give a type for NVDA, so it is read as one company."}
     assert checks["cash_drag"]["status"] == "within"
     assert checks["risk_tolerance_mismatch"]["status"] == "not_applicable"  # Moderate profile
     assert (checks["tax_review_taxable_loss"]["count"], checks["tax_review_taxable_loss"]["amount"]) == (1, -1800.0)

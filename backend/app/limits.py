@@ -4,6 +4,7 @@ Amounts become whole cents once, when a file is read. A share is compared by mul
 (cash x 100 against total x 10), never by dividing, so "more than 10%" means exactly that:
 a share at the limit is within it. Rounded percentages are for display only.
 """
+from dataclasses import dataclass
 from fractions import Fraction
 from numbers import Integral
 
@@ -60,6 +61,58 @@ def hidden_excess(part, whole, limit_pct) -> float | None:
     return max(dollars(_exact(part) - _exact(limit_pct) * _exact(whole) / 100), 0.01)
 
 
-def above(excess: float | None) -> str:
-    """The words before "the 10.0% review threshold": above, or $0.01 above if rounding hides it."""
-    return "above" if excess is None else f"${excess:,.2f} above"
+def pct_text(pct: float) -> str:
+    """One decimal. A second one only where it says something: 20.0%, 12.25%."""
+    return f"{pct:.1f}%" if round(pct, 1) == round(pct, 2) else f"{pct:.2f}%"
+
+
+def shown(pct: float, limit_pct: float) -> str:
+    """A share as text: one decimal, or two when one decimal would make it look equal to its limit."""
+    return f"{pct:.2f}%" if pct != limit_pct and f"{pct:.1f}" == f"{limit_pct:.1f}" else f"{pct:.1f}%"
+
+
+def share_text(part, whole) -> str:
+    """A share as text where no limit is involved. A small amount never reads as nothing."""
+    pct = percent(part, whole)
+    return "less than 0.1%" if part and pct < 0.05 else f"{pct:.1f}%"
+
+
+@dataclass(frozen=True)
+class Measured:
+    """A part of the portfolio beside its limit. low and high differ when the file leaves an amount open."""
+
+    low: int
+    high: int
+    whole: int
+    limit_pct: float
+
+    @property
+    def exceeded(self) -> bool | None:
+        return outcome(self.low, self.high, self.whole, self.limit_pct)
+
+    @property
+    def pct(self) -> float:
+        return percent(self.low, self.whole)
+
+    @property
+    def highest_pct(self) -> float | None:
+        """Only when it differs from the lowest."""
+        return percent(self.high, self.whole) if self.high > self.low else None
+
+    @property
+    def above_by(self) -> float | None:
+        return hidden_excess(self.low, self.whole, self.limit_pct)
+
+    @property
+    def limit(self) -> str:
+        return pct_text(self.limit_pct)
+
+    @property
+    def above(self) -> str:
+        """The words before "the 10.0% review threshold": above, or $0.01 above if rounding hides it."""
+        return "above" if self.above_by is None else f"${self.above_by:,.2f} above"
+
+    @property
+    def share(self) -> str:
+        return ("at least " if self.high > self.low else "") + shown(self.pct, self.limit_pct)
+

@@ -3,6 +3,7 @@
 A portfolio CSV must contain one row per holding with these columns:
 ticker, security_name, asset_class, sector, shares, market_value,
 cost_basis, account_type, risk_tolerance, client_goal.
+An optional security_type column says whether a security is one company or a fund.
 
 Only synthetic sample data is supported in Phase 1 — no brokerage
 connections and no real client data.
@@ -15,7 +16,9 @@ from io import BytesIO, StringIO
 
 import pandas as pd
 
-from .classification import tidy_label
+from .classification import (
+    CASH, COMPANY, FUND, SECURITY_TYPES, SINGLE, exposure, is_share, security_type, tidy_label, type_from_name,
+)
 from .limits import to_cents
 from .wording import listed
 
@@ -32,6 +35,7 @@ REQUIRED_COLUMNS = [
     "client_goal",
 ]
 
+OPTIONAL_COLUMNS = ["security_type"]
 MONEY_COLUMNS = ["market_value", "cost_basis"]
 NUMERIC_COLUMNS = ["shares", *MONEY_COLUMNS]
 
@@ -86,6 +90,28 @@ def _number(value) -> Decimal | None:
     return Decimal(text) if _NUMBER.fullmatch(text) else None
 
 
+def _security_types(df: pd.DataFrame) -> pd.DataFrame:
+    """The type of every row's security, and where that comes from: file, name or assumed.
+
+    A type given on one row settles every row of the ticker. Cash needs none.
+    """
+    read = {}
+    for ticker, rows in df.groupby("ticker"):
+        given, asset_class = [kind for kind in rows["security_type"] if kind], rows["asset_class"].iloc[0]
+        named = {type_from_name(name, asset_class) for name in rows["security_name"]} - {None}
+        if given:
+            read[ticker] = (given[0], "file")
+        elif exposure(asset_class) == CASH:
+            read[ticker] = (None, None)
+        elif named:
+            read[ticker] = (FUND if FUND in named else named.pop(), "name")
+        else:
+            read[ticker] = (COMPANY if is_share(asset_class) else SINGLE, "assumed")
+    pairs = [read[ticker] for ticker in df["ticker"]]
+    return df.assign(security_type=pd.Series([kind for kind, _ in pairs], index=df.index, dtype=object),
+                     type_source=pd.Series([source for _, source in pairs], index=df.index, dtype=object))
+
+
 def _row_list(rows: list[int]) -> str:
     return f"file row{'s' if len(rows) > 1 else ''} {listed(rows, ROWS_LISTED)}"
 
@@ -110,7 +136,7 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
     if missing:
         raise IngestionError([f"Missing required column(s): {', '.join(missing)}"])
 
-    df = df[REQUIRED_COLUMNS].copy()
+    df = df.reindex(columns=[*REQUIRED_COLUMNS, *OPTIONAL_COLUMNS]).copy()
     if df.empty:
         raise IngestionError(["CSV contains no holdings rows."])
 
@@ -149,15 +175,25 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
             f"{sorted(VALID_ACCOUNT_TYPES)}."
         )
 
+    written = ["" if pd.isna(text) else str(text).strip() for text in df["security_type"]]
+    df["security_type"] = [security_type(text) or "" for text in written]
+    for row, (text, kind) in enumerate(zip(written, df["security_type"]), start=2):
+        if text and not kind:
+            errors.append(f"Row {row}: security_type '{text}' is not one of {', '.join(SECURITY_TYPES[:-1])} or "
+                          f"{SECURITY_TYPES[-1]}. Leave it blank to have the type read from the name.")
+
     # A ticker is the security identity in this single-currency demo. Ambiguous
     # classifications must be corrected, not silently split or assigned first.
     for ticker, rows in df.groupby("ticker", sort=False):
         for column in ["asset_class", "sector"]:
             if rows[column].str.casefold().nunique() > 1:
                 errors.append(f"Ticker '{ticker}' has conflicting {column} values.")
+        if len(set(rows["security_type"]) - {""}) > 1:
+            errors.append(f"Ticker '{ticker}' has conflicting security_type values.")
 
     if errors:
         raise IngestionError(errors)
+    df = _security_types(df)
 
     # Equivalent sector spellings should not split an allocation or rule.
     sector_labels = df.groupby(df["sector"].str.casefold())["sector"].first()

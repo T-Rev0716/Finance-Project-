@@ -38,13 +38,16 @@ export default function RuleChecks({ checks, riskTolerance }: { checks: RuleChec
             </div>
             <div className="order-last col-span-2 min-w-0 md:order-none md:col-span-1">
               {"measured_pct" in check ? (
-                <ThresholdGauge
-                  measured={check.measured_pct}
-                  highest={check.highest_pct}
-                  limit={check.threshold_pct}
-                  exceeded={check.status === "exceeded"}
-                  muted={check.status === "not_applicable"}
-                />
+                <>
+                  <ThresholdGauge
+                    measured={check.measured_pct}
+                    highest={check.highest_pct}
+                    limit={check.threshold_pct}
+                    exceeded={check.status === "exceeded"}
+                    muted={check.status === "not_applicable"}
+                  />
+                  {check.note && <p className="text-xs text-muted">{check.note}</p>}
+                </>
               ) : (
                 <p className="text-sm text-muted">
                   {check.count === 0

@@ -52,7 +52,7 @@ export interface AllocationItem {
   name: string;
   market_value: number;
   weight_pct: number;
-  /** What the checks count an asset class as. Absent on sectors, accounts and older analyses. */
+  /** What the checks count an asset class or a sector label as. Absent on accounts and older analyses. */
   counted_as?: string;
 }
 
@@ -69,6 +69,9 @@ export interface Holding extends TopHolding {
   sector: string;
   account_type: string;
   cost_basis: number;
+  /** One company, a fund or a US Treasury security. Absent on cash and older analyses. */
+  security_type?: string | null;
+  type_source?: "file" | "name" | "assumed" | null;
 }
 
 export type RuleCheck =
@@ -80,6 +83,8 @@ export type RuleCheck =
       measured_pct: number;
       /** Sent when a label in the file leaves an amount open: measured_pct is then the lowest share. */
       highest_pct?: number;
+      /** What the check leaves out or had to assume. */
+      note?: string;
       threshold_pct: number;
       /** Dollars above the threshold, sent when the rounded share looks equal to it. */
       above_by?: number;

@@ -45,7 +45,7 @@ export function dueState(day: string, today = localToday()): DueState {
 
 const EVIDENCE_LABELS: Record<string, string> = {
   ticker: "Ticker",
-  tickers: "Holdings in sector",
+  tickers: "Holdings",
   security_name: "Security",
   market_value: "Market value",
   cash_market_value: "Cash value",
@@ -60,16 +60,30 @@ const EVIDENCE_LABELS: Record<string, string> = {
   cost_basis: "Cost basis",
   unrealized_gain_loss: "Unrealized gain/loss",
   above_by: "Above the threshold by",
-  asset_classes: "Labels in the file",
+  security_type: "Read as",
+  type_source: "How the type is known",
+  sector_labels: "Labels added together",
+  not_broken_down_pct: "Not broken down by sector",
+  not_broken_down: "Holdings not broken down",
+  asset_classes: "Asset class labels",
+  sectors: "Sector labels",
   unclassified_market_value: "Value under these labels",
   undecided_checks: "Checks left undecided",
+};
+
+/** Where a holding's type (Company, Fund) comes from. */
+export const TYPE_SOURCE: Record<string, string> = {
+  file: "given in the file",
+  name: "read from its name",
+  assumed: "assumed, the file gives no type",
 };
 
 /** Rule evidence as label/value pairs. Unknown keys still appear, so nothing is hidden. */
 export function describeEvidence(evidence: Record<string, unknown>): { key: string; label: string; value: string }[] {
   return Object.entries(evidence).map(([key, value]) => {
     let text: string;
-    if (typeof value === "boolean") text = value ? "Yes" : "No";
+    if (key === "type_source") text = TYPE_SOURCE[String(value)] ?? String(value);
+    else if (typeof value === "boolean") text = value ? "Yes" : "No";
     else if (Array.isArray(value)) text = value.join(", ");
     else if (typeof value === "number") {
       if (key.endsWith("_pct")) text = `${value}%`;

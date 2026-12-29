@@ -157,7 +157,8 @@ def test_an_excess_hidden_by_rounding_is_stated_in_dollars(client):
              ["sections"]["key_review_items"]}
     assert findings.keys() == limits.keys()
     for rule_id, limit in limits.items():
-        wording = f"{limit}% of the portfolio, $0.01 above the {limit}%"
+        shares = " in directly held shares" if rule_id == "concentration_single_holding" else ""
+        wording = f"{limit}% of the portfolio{shares}, $0.01 above the {limit}%"
         assert wording in findings[rule_id]["message"] and wording in brief[rule_id]["message"]
         assert findings[rule_id]["evidence"]["above_by"] == 0.01  # The Portfolio chart prints this one.
         assert (checks[rule_id]["measured_pct"], checks[rule_id]["threshold_pct"], checks[rule_id]["above_by"]) == (

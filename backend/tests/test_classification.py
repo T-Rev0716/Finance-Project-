@@ -76,7 +76,7 @@ def test_money_market_is_cash(client):
         RETIREE, "Money Market Fund,Cash,", "Money Market Fund,Money Market,"))
     assert (checks["cash_drag"]["status"], checks["cash_drag"]["measured_pct"]) == ("exceeded", 18.0)
     assert compare["cash_drag"]["current_exceeds"] is True
-    assert checks["concentration_single_holding"]["subject"] == "BND"  # Cash stays out of the holding check.
+    assert checks["concentration_single_holding"]["subject"] == "KO"  # Neither cash nor a fund is one company.
     assert {f["rule_id"] for f in body["flags"]} == {"cash_drag"}
 
 

@@ -30,9 +30,9 @@ export function portfolioTitle(file: string): string {
 }
 
 const COLUMNS =
-  "ticker,security_name,asset_class,sector,shares,market_value,cost_basis,account_type,risk_tolerance,client_goal";
+  "ticker,security_name,asset_class,sector,shares,market_value,cost_basis,account_type,risk_tolerance,client_goal,security_type";
 const EXAMPLE = [
-  "VTI,Vanguard Total Stock Market ETF,Equity,Diversified,100,30000.00,24000.00,Taxable,Moderate,Growth",
-  "BND,Vanguard Total Bond Market ETF,Fixed Income,Bond,250,18000.00,18500.00,Traditional IRA,Moderate,Growth",
+  "VTI,Vanguard Total Stock Market ETF,Equity,Diversified,100,30000.00,24000.00,Taxable,Moderate,Growth,Fund",
+  "BND,Vanguard Total Bond Market ETF,Fixed Income,Bond,250,18000.00,18500.00,Traditional IRA,Moderate,Growth,Fund",
 ];
 export const TEMPLATE_URL = `data:text/csv;charset=utf-8,${encodeURIComponent([COLUMNS, ...EXAMPLE, ""].join("\n"))}`;

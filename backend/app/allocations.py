@@ -24,7 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import db, rules
 from .classification import CASH, EQUITY, bounds, tidy_label
-from .limits import dollars, hidden_excess, outcome, percent, to_cents
+from .limits import Measured, dollars, percent, to_cents
 
 WHOLE_FILE = "all"
 HUNDRED = Decimal(100)
@@ -82,22 +82,22 @@ def _two_places(value) -> str:
     return f"{float(value):.2f}"
 
 
-def _side(side: str, amounts: dict, wanted: str, whole: int, limit: float) -> dict:
+def _side(side: str, share: Measured) -> dict:
     """One side of a threshold. Exceeds is None, and a highest share is given, when a label leaves it open."""
-    low, high = bounds(amounts.items(), wanted)
     return {
-        f"{side}_pct": _two_places(percent(low, whole)), f"{side}_exceeds": outcome(low, high, whole, limit),
-        **({} if high == low else {f"{side}_highest_pct": _two_places(percent(high, whole))}),
+        f"{side}_pct": _two_places(share.pct), f"{side}_exceeds": share.exceeded,
+        **({} if share.highest_pct is None else {f"{side}_highest_pct": _two_places(share.highest_pct)}),
     }
 
 
 def _threshold(rule_id: str, label: str, limit: float, wanted: str,
                current: dict[str, int], total: int, targets: dict[str, Fraction]) -> dict:
-    hidden = hidden_excess(bounds(current.items(), wanted)[0], total, limit)
+    today = Measured(*bounds(current.items(), wanted), total, limit)
+    target = Measured(*bounds(targets.items(), wanted), 100, limit)
     return {
         "rule_id": rule_id, "label": label, "threshold_pct": _two_places(limit),
-        **_side("current", current, wanted, total, limit), **_side("target", targets, wanted, 100, limit),
-        **({} if hidden is None else {"current_above_by": _two_places(hidden)}),
+        **_side("current", today), **_side("target", target),
+        **({} if today.above_by is None else {"current_above_by": _two_places(today.above_by)}),
     }
 
 

@@ -6,7 +6,7 @@ data lookups, no estimates. Percentages are of total portfolio market value.
 
 import pandas as pd
 
-from .classification import exposure
+from .classification import OUTSIDE, exposure, sector_of
 from .ingestion import Portfolio
 from .limits import dollars, percent
 
@@ -55,6 +55,8 @@ def build_summary(portfolio: Portfolio) -> dict:
             "security_name": row.security_name,
             "asset_class": row.asset_class,
             "sector": row.sector,
+            "security_type": row.security_type,
+            "type_source": row.type_source,
             "account_type": row.account_type,
             "market_value": dollars(row.market_value_cents),
             "weight_pct": percent(row.market_value_cents, total),
@@ -63,6 +65,9 @@ def build_summary(portfolio: Portfolio) -> dict:
         }
         for row in df.itertuples()
     ]
+
+    sectors = dict(sorted(((row.sector, sector_of(row.sector, row.asset_class)) for row in df.itertuples()),
+                          key=lambda pair: pair[1] != OUTSIDE))  # A label's sector, unless all of it is bonds or cash.
 
     return {
         "total_market_value": dollars(total),
@@ -73,7 +78,7 @@ def build_summary(portfolio: Portfolio) -> dict:
         # The file's label, and what the checks count it as.
         "asset_allocation": [{**item, "counted_as": exposure(item["name"])}
                              for item in _allocation_by(df, "asset_class", total)],
-        "sector_allocation": _allocation_by(df, "sector", total),
+        "sector_allocation": [{**item, "counted_as": sectors[item["name"]]} for item in _allocation_by(df, "sector", total)],
         "account_type_allocation": _allocation_by(df, "account_type", total),
         "top_holdings": top_holdings,
         "holdings": holdings_detail,

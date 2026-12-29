@@ -13,9 +13,21 @@ const CLASS_COLOR: Record<string, string> = {
   Cash: "var(--series-2)",
 };
 
+// Labels the sector check does not measure, and why. Any other counted_as value is a recognized sector.
+const NOT_MEASURED: Record<string, string> = {
+  "Not broken down": "Spans many sectors, so not measured",
+  "Outside this check": "Not a stock sector, so not measured",
+  Unclassified: "Not a sector this review recognizes",
+};
+
 export default function PortfolioView({ summary, flags }: { summary: PortfolioSummary; flags: Flag[] }) {
   // The engine decided which sectors are above the limit. Rounded percentages cannot settle that again here.
-  const raised = new Map(flags.filter((f) => f.rule_id === "concentration_sector").map((f) => [f.evidence.sector, f.evidence.above_by]));
+  const raised = new Map(
+    flags
+      .filter((f) => f.rule_id === "concentration_sector")
+      .flatMap((f) => ((f.evidence.sector_labels ?? [f.evidence.sector]) as unknown[]).map((label) => [label, f.evidence.above_by] as const)),
+  );
+  const older = summary.sector_allocation.some((s) => !s.counted_as);
   const sectorLimit = summary.rule_checks?.find((c) => c.rule_id === "concentration_sector");
   return (
     <div className="space-y-6">
@@ -34,7 +46,8 @@ export default function PortfolioView({ summary, flags }: { summary: PortfolioSu
             raised={raised}
           />
           <p className="mt-4 text-xs text-muted">
-            Sectors are the labels in the file. Funds are not looked through to their underlying holdings, and the threshold does not apply to cash.
+            Sectors are the labels in the file. Funds are not looked through to their underlying holdings, and the threshold{" "}
+            {older ? "does not apply to cash" : "applies to recognized sectors only"}.
           </p>
         </section>
       </div>
@@ -79,6 +92,14 @@ function AssetBar({ items }: { items: AllocationItem[] }) {
   );
 }
 
+/** What the checks make of a sector label, when that is not obvious from the label. */
+function sectorNote(item: AllocationItem, items: AllocationItem[]): string | undefined {
+  if (!item.counted_as) return undefined;
+  const together = items.filter((i) => i.counted_as === item.counted_as);
+  if (NOT_MEASURED[item.counted_as] || together.length === 1) return NOT_MEASURED[item.counted_as];
+  return `Counted in ${item.counted_as}, ${formatPct(together.reduce((sum, i) => sum + i.weight_pct, 0))} in all`;
+}
+
 function Bars({ items, limit, raised }: { items: AllocationItem[]; limit?: number; raised?: Map<unknown, unknown> }) {
   // With a threshold line the scale must reach it; otherwise the largest bar fills the row.
   const scale = Math.max(limit ? limit * 1.15 : 0, ...items.map((i) => i.weight_pct), 1);
@@ -88,15 +109,21 @@ function Bars({ items, limit, raised }: { items: AllocationItem[]; limit?: numbe
         {items.map((i) => {
           const over = raised?.has(i.name) ?? false;
           const aboveBy = raised?.get(i.name);
+          const note = limit === undefined ? undefined : sectorNote(i, items);
+          const measured = limit !== undefined && !NOT_MEASURED[i.counted_as ?? ""];
           return (
             <li key={i.name} title={`${i.name}: ${formatPct(i.weight_pct)}, ${formatMoney(i.market_value)}`}>
               <div className="flex justify-between gap-3">
                 <span className="min-w-0">{i.name}{over && <span className="ml-2 text-xs font-medium text-high">Above threshold{typeof aboveBy === "number" && ` by ${formatMoney(aboveBy, true)}`}</span>}</span>
                 <span className="shrink-0 tabular-nums"><span className="text-muted">{formatMoney(i.market_value)}</span><span className="ml-3 inline-block min-w-12 text-right font-medium">{limit === undefined ? formatPct(i.weight_pct) : formatShare(i.weight_pct, limit)}</span></span>
               </div>
+              {note && <p className="text-xs text-muted">{note}</p>}
               <div className="relative mt-1 h-2">
-                <div className="h-2 rounded-r-[4px]" style={{ width: `${(i.weight_pct / scale) * 100}%`, background: over ? "var(--over)" : "var(--accent)" }} />
-                {limit !== undefined && <span aria-hidden="true" className="absolute -inset-y-0.5 border-l-2 border-ink" style={{ left: `${(limit / scale) * 100}%` }} />}
+                <div
+                  className="h-2 rounded-r-[4px]"
+                  style={{ width: `${(i.weight_pct / scale) * 100}%`, background: over ? "var(--over)" : measured || limit === undefined ? "var(--accent)" : "var(--series-other)" }}
+                />
+                {measured && <span aria-hidden="true" className="absolute -inset-y-0.5 border-l-2 border-ink" style={{ left: `${(limit / scale) * 100}%` }} />}
               </div>
             </li>
           );
@@ -209,7 +236,16 @@ function Holdings({ holdings }: { holdings: Holding[] }) {
           <tbody className="divide-y divide-line">
             {rows.map((h, index) => (
               <tr key={`${h.ticker}-${h.account_type}-${index}`}>
-                <td className="py-2.5 pr-4"><span className="font-medium">{h.ticker}</span><span className="block text-muted">{h.security_name}</span></td>
+                <td className="py-2.5 pr-4">
+                  <span className="font-medium">{h.ticker}</span>
+                  <span className="block text-muted">{h.security_name}</span>
+                  {h.security_type && (
+                    <span className="block text-xs text-muted">
+                      {h.security_type}
+                      {h.type_source === "name" ? ", from its name" : h.type_source === "assumed" ? ", assumed" : ""}
+                    </span>
+                  )}
+                </td>
                 <td className="hidden py-2.5 pr-4 md:table-cell">{h.asset_class}<span className="block text-muted">{h.sector}</span></td>
                 <td className="hidden py-2.5 pr-4 text-muted md:table-cell">{h.account_type}</td>
                 <td className="py-2.5 pr-3 text-right tabular-nums md:pr-4">{formatMoney(h.market_value)}</td>
@@ -240,6 +276,12 @@ function Holdings({ holdings }: { holdings: Holding[] }) {
         </table>
         {rows.length === 0 && <p className="py-6 text-sm text-muted">No holding matches. Clear the search or choose another account type.</p>}
       </div>
+      {holdings.some((h) => h.type_source === "name" || h.type_source === "assumed") && (
+        <p className="mt-3 text-xs text-muted">
+          Where the file gives no security_type, a name with ETF or Fund in it is read as a fund and anything else as one company. To correct a
+          holding, add that column (Company or Fund) and analyze the file again.
+        </p>
+      )}
     </section>
   );
 }

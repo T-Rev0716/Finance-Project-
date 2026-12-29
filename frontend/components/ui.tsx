@@ -90,7 +90,7 @@ export function ThresholdGauge({
       {highest > measured && (
         <div className="absolute left-0 top-2 h-3 rounded-r-[4px] opacity-35" style={{ width: `${Math.min(highest, 100)}%`, background: fill }} />
       )}
-      <div className="absolute left-0 top-2 h-3 rounded-r-[4px]" style={{ width: `${Math.min(Math.max(measured, 0.4), 100)}%`, background: fill }} />
+      <div className="absolute left-0 top-2 h-3 rounded-r-[4px]" style={{ width: `${measured > 0 ? Math.min(Math.max(measured, 0.4), 100) : 0}%`, background: fill }} />
       <div className="absolute inset-y-0.5 border-l-2 border-dashed border-ink" style={{ left: `calc(${limit}% - 1px)` }} />
     </div>
   );
