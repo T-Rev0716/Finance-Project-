@@ -3,7 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { AnalysisResult, AuditEvent, GeneratorInfo, fetchGeneratorInfo, getAnalysis } from "@/lib/api";
+import { AnalysisResult, AuditEvent, FindingReview, GeneratorInfo, RISK_CONFLICT, fetchGeneratorInfo, getAnalysis } from "@/lib/api";
 import { formatDateTime, formatMoney, formatPct, profileText, signedMoney } from "@/lib/format";
 import { portfolioTitle } from "@/lib/samples";
 import { confirmLeave } from "@/lib/unsaved";
@@ -108,6 +108,7 @@ function Analysis({ result, tab, onTab, onReload, generatorInfo }: {
 }) {
   const { summary, flags } = result;
   const [revision, setRevision] = useState(0);
+  const [reviewsSaved, setReviewsSaved] = useState(0);
   const [reloadFailed, setReloadFailed] = useState(false);
   const [progress, setProgress] = useState({ resolved: 0, total: flags.length });
   const tabs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
@@ -117,6 +118,11 @@ function Analysis({ result, tab, onTab, onReload, generatorInfo }: {
   async function riskAnswerChanged() {
     await onReload().then(() => setReloadFailed(false), () => setReloadFailed(true));
     setRevision((r) => r + 1);
+  }
+
+  function reviewSaved(review: FindingReview) {
+    if (review.flag.rule_id === RISK_CONFLICT) riskAnswerChanged();
+    else setReviewsSaved((n) => n + 1);
   }
 
   function onKeyDown(event: React.KeyboardEvent) {
@@ -186,7 +192,7 @@ function Analysis({ result, tab, onTab, onReload, generatorInfo }: {
         <div className="space-y-6">
           {summary.rule_checks && <RuleChecks checks={summary.rule_checks} riskTolerance={result.client_profile.risk_tolerance} />}
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_21rem]">
-            <AdvisorReviewQueue result={result} revision={revision} onRiskAnswer={riskAnswerChanged} onProgress={setProgress} />
+            <AdvisorReviewQueue result={result} revision={revision} onSaved={reviewSaved} onProgress={setProgress} />
             <div className="min-w-0 space-y-6">
               <HouseholdContext analysisId={result.analysis_id} sourceName={result.source_name} risk={result.risk} onAttached={riskAnswerChanged} />
               <RecordPanel result={result} />
@@ -199,7 +205,7 @@ function Analysis({ result, tab, onTab, onReload, generatorInfo }: {
       <div {...panel("brief")}>
         <BriefView key={revision} analysisId={result.analysis_id} active={tab === "brief"} exists={result.audit_log.some((e) => e.event === "brief_generated")} generatorInfo={generatorInfo} />
       </div>
-      <div {...panel("report")}><ClientReportBuilder analysisId={result.analysis_id} sourcesToken={revision} /></div>
+      <div {...panel("report")}><ClientReportBuilder analysisId={result.analysis_id} sourcesToken={revision + reviewsSaved} /></div>
     </>
   );
 }

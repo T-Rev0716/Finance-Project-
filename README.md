@@ -56,6 +56,7 @@ backend/
     review_settings.py # the four limits, in one record saved with each analysis
     limits.py       # the only comparison of an amount with a limit, in whole cents
     rules.py        # deterministic review rules -> Flags with evidence, plus every check's outcome
+    client_wording.py # the same findings in words for the client
     risk.py         # the client's risk answer when the file and the household disagree
     reviews.py      # decisions, notes, follow-up dates, revision history, worklist
     allocations.py  # current-versus-target comparison (exact Decimal arithmetic)
@@ -117,7 +118,7 @@ compliance guard, and covered by tests.
 |-----------------------------|---------------------------------------------------------------------|
 | `growth_concentrated.csv`   | Single-holding concentration (NVDA 24%), Technology sector 56%, tax-related review consideration |
 | `conservative_mismatch.csv` | Conservative profile with 70% equity, tax-related review consideration (IRA losses correctly ignored) |
-| `retiree_cash_drag.csv`     | 18% cash (cash drag) and a retirement-account loss that produces no tax language |
+| `retiree_cash_drag.csv`     | 18% cash and a retirement-account loss that produces no tax language |
 | `margaret_retiree_tech_heavy.csv` | "Margaret, 62", the landing page's fictional sample client: AAPL 22%, Technology 40%, Conservative profile with 62% equity, taxable BND loss (IRA loss on JNJ correctly ignored) |
 
 The landing page's sample brief (`frontend/public/samples/margaret-review-brief.pdf`, plus a
@@ -348,9 +349,11 @@ Details: [Household workflow](docs/HOUSEHOLDS.md).
 
 ### Approved client reports
 
-From an analysis, **Client report** lets the advisor write a client-facing summary, choose
-follow-ups (with separate client-facing text) and household context, preview the exact
-report, and approve it. Approval is refused if any cited source changed after the preview.
+From an analysis, **Client report** lets the advisor write a client-facing summary, tick the
+findings the client sees, add follow-ups (with separate client-facing text) and household
+context, preview the exact report, and approve it. Resolved findings start unticked, and the
+approval box lists what is left out. The client reads a sentence written for clients, never the
+advisor's or a language model's. Approval is refused if any cited source changed after the preview.
 Approved reports and their Markdown/HTML/PDF files are stored and cannot be modified, so later
 edits never change an earlier report. Each report states that it covers only the analyzed CSV
 and labels any household account inventory as advisor-entered and unreconciled.

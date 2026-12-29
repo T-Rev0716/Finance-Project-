@@ -17,6 +17,11 @@ def counted(number: int, noun: str) -> str:
     return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
+def with_article(noun: str) -> str:
+    """a Taxable, an Individual."""
+    return f"{'an' if noun[:1].lower() in 'aeiou' else 'a'} {noun}"
+
+
 def written_day(day: date) -> str:
     """December 1, 2026."""
     return f"{day:%B} {day.day}, {day.year}"

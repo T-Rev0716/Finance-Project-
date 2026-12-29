@@ -10,7 +10,7 @@ import pytest
 from app import compliance, db, llm, main
 from app.brief import FALLBACK_GENERATOR, generate_brief
 from app.service import analyze_csv
-from tests.conftest import api_client, make_csv
+from tests.conftest import api_client, approve_report, make_csv, report_draft
 
 BEST_BUY = "BBY,Best Buy Co Inc,Equity,Consumer Cyclical"
 
@@ -64,11 +64,14 @@ def _upload(client, csv: str, name: str = "portfolio.csv") -> int:
 
 
 def _draft(client, aid: int, summary: str | None = None, follow_up: str | None = None) -> dict:
-    defaults = client.get(f"/analyses/{aid}/reports/draft").json()
-    reviews = defaults["reviews"] if follow_up else []
-    return {"brief_id": defaults["brief_id"], "client_summary": summary or defaults["client_summary"],
-            "follow_ups": [{"finding_id": r["finding_id"], "review_version": r["version"], "client_text": follow_up}
-                           for r in reviews[:1]]}
+    draft = report_draft(client, aid)
+    if summary:
+        draft["client_summary"] = summary
+    if follow_up:
+        first = draft["findings"][0]
+        draft["follow_ups"] = [{"finding_id": first["finding_id"], "review_version": first["review_version"],
+                                "client_text": follow_up}]
+    return draft
 
 
 @pytest.mark.parametrize("csv,name", FILES.values(), ids=FILES.keys())
@@ -77,12 +80,7 @@ def test_file_gives_an_analysis_a_brief_and_a_client_report(client, csv, name):
     assert client.get(f"/analyses/{aid}/brief").status_code == 200
     for export in ("markdown", "html"):
         assert client.get(f"/analyses/{aid}/brief/{export}").status_code == 200
-    draft = _draft(client, aid)
-    preview = client.post(f"/analyses/{aid}/reports/preview", json=draft)
-    assert preview.status_code == 200, preview.text
-    approved = client.post(f"/analyses/{aid}/reports", json={
-        "draft": draft, "preview_sha256": preview.json()["preview_sha256"]})
-    assert approved.status_code == 201, approved.text
+    approve_report(client, aid, _draft(client, aid))
 
 
 def test_the_name_still_appears_in_full(client):

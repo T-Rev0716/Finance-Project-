@@ -1,24 +1,33 @@
 """Advisor-approved client reports built from explicit selections.
 
-Internal review notes and household details are never copied in automatically:
-the advisor writes client-facing text and chooses which follow-ups and household
-sections appear. Approval re-derives the report from current sources and only
-saves it when it matches the previewed digest; the saved content and rendered
-Markdown/HTML/PDF bytes cannot be updated or deleted afterwards (database
-triggers). This is a synthetic-data demo, not an authentication layer.
+The advisor decides for every finding whether the client sees it, writes the
+client-facing text, and chooses which follow-ups and household sections appear.
+Internal review notes and household details are never copied in automatically. A
+finding is printed in the app's own words for a client (client_wording.py), never
+in the wording of the brief, which a language model may have drafted.
+
+Approval re-derives the report from current sources and only saves it when it
+matches the previewed digest; the saved content and rendered Markdown/HTML/PDF
+bytes cannot be updated or deleted afterwards (database triggers). This is a
+synthetic-data demo, not an authentication layer.
 """
 import hashlib
 import json
 from contextlib import closing
+from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import compliance, db, reviews, risk
+from . import compliance, db, reviews
 from .brief import _HTML_STYLE, _esc, _money, _when, is_current
+from .classification import CASH, EQUITY
+from .client_wording import for_client
+from .ingestion import TO_CONFIRM
 from .pdf_export import PdfRenderError, html_to_pdf_bytes
+from .wording import counted, listed, quoted, written_day
 
 Format = Literal["markdown", "html", "pdf"]
 
@@ -27,10 +36,10 @@ STATUS_LABELS = {
 }
 
 REPORT_DISCLAIMER = (
-    "Prepared for discussion with your advisor using synthetic demonstration data. Review "
-    "items come from deterministic rules applied to the analyzed portfolio file; the summary, "
-    "follow-ups and household details were written or selected and approved by the advisor. "
-    "This report is not tax, legal, or investment advice."
+    "Prepared for discussion with your advisor using synthetic demonstration data. The points to "
+    "discuss come from fixed rules applied to the analyzed portfolio file, and your advisor chose "
+    "which of them appear here. Your advisor also wrote or selected the summary, the follow-ups and "
+    "any household details, and approved this report. It is not tax, legal, or investment advice."
 )
 
 _MEDIA = {
@@ -50,6 +59,12 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+class FindingChoice(_Model):
+    finding_id: str = Field(min_length=1, max_length=64)
+    review_version: int = Field(ge=0, strict=True)
+    include: bool = Field(strict=True)
+
+
 class FollowUp(_Model):
     finding_id: str = Field(min_length=1, max_length=64)
     review_version: int = Field(ge=0, strict=True)
@@ -67,14 +82,16 @@ class HouseholdSelection(_Model):
 class Draft(_Model):
     brief_id: int = Field(ge=1, strict=True)
     client_summary: str = Field(min_length=1, max_length=4000)
+    findings: list[FindingChoice]  # One for every finding, so that none is left out by accident.
     follow_ups: list[FollowUp] = Field(default_factory=list, max_length=50)
     household: HouseholdSelection | None = None
 
     @model_validator(mode="after")
-    def unique_follow_ups(self):
-        ids = [f.finding_id for f in self.follow_ups]
-        if len(ids) != len(set(ids)):
-            raise ValueError("Each finding can be selected once.")
+    def unique_findings(self):
+        for chosen in (self.findings, self.follow_ups):
+            ids = [f.finding_id for f in chosen]
+            if len(ids) != len(set(ids)):
+                raise ValueError("Each finding can be selected once.")
         return self
 
 
@@ -110,13 +127,12 @@ def _attached_household(db_path, analysis_id: int) -> dict | None:
 
 
 def _default_summary(analysis: dict) -> str:
+    """True whatever the advisor then ticks, so it says nothing about findings or follow-ups."""
     summary = analysis["summary"]
-    count = len(analysis["flags"])
-    items = f"{count} item{'s' if count != 1 else ''} worth discussing" if count else "no items above the review thresholds"
     return (
-        f"We reviewed the {summary['holdings_count']} holdings in the portfolio file "
+        f"We reviewed the {counted(summary['holdings_count'], 'holding')} in the portfolio file "
         f"{analysis['source_name']}, with a total value of {_money(summary['total_market_value'])}. "
-        f"The review identified {items}. The follow-ups below are the next steps we agreed on."
+        "This report summarizes that review."
     )
 
 
@@ -134,8 +150,8 @@ def draft_defaults(db_path, analysis_id: int) -> dict:
         "client_summary": _default_summary(analysis),
         "reviews": [
             {"finding_id": item["finding_id"], "title": item["flag"]["title"],
-             "severity": item["flag"]["severity"], "status": item["status"],
-             "version": item["version"], "internal_note": item["note"]}
+             "client_message": for_client(item["flag"])["message"], "include": item["status"] != "resolved",
+             "status": item["status"], "version": item["version"], "internal_note": item["note"]}
             for item in reviews.get_reviews(db_path, analysis_id)["items"] if item["in_force"]
         ],
         "household": None if household is None else {
@@ -159,11 +175,18 @@ def _check_language(text: str, label: str, names: compliance.Names) -> None:
         )
 
 
-def _for_client(item: dict) -> dict:
-    """A review item without the parts of it that only the advisor should see."""
-    if item["rule_id"] == risk.CONFLICT:
-        item = {**item, "title": risk.CLIENT_TITLE, "message": risk.CLIENT_SENTENCE}
-    return {key: item[key] for key in ("severity", "title", "message")}
+def _as_seen(current: dict, finding_id: str, review_version: int) -> dict:
+    """The finding a draft refers to, if it is still the one the advisor saw."""
+    item = current.get(finding_id)
+    if item is None:
+        raise ReportNotFound("A selected finding does not belong to this analysis.")
+    title = item["flag"]["title"]
+    if not item["in_force"]:
+        raise ReportConflict(f"“{title}” is no longer a finding to discuss. Reload and preview the report again.")
+    if item["version"] != review_version:
+        raise ReportConflict(f"The review for “{title}” changed (now revision {item['version']}). "
+                             "Reload and preview the report again.")
+    return item
 
 
 def _household_block(household: dict, selection: HouseholdSelection) -> dict:
@@ -190,6 +213,40 @@ def _household_block(household: dict, selection: HouseholdSelection) -> dict:
     return block
 
 
+def _notes(analysis: dict, rules_shown: set[str], household: dict | None) -> list[str]:
+    """What the client needs to know about the figures.
+
+    How the checks read each label, and the review settings, stay in the brief. Here they would
+    tell the client about findings that the advisor left out.
+    """
+    notes = [
+        "Synthetic sample data only; no real client data, brokerage connections, or market data feeds.",
+        f"The portfolio figures come only from the file {analysis['source_name']} (SHA-256 {analysis['file_sha256']}).",
+    ]
+    if household:
+        notes.append("Your advisor entered the household details. They are not in that file and were not checked against it.")
+    notes.append("Percentages are shares of the total market value in the file.")
+    for rule_id, word, kind in (("risk_tolerance_mismatch", "Stocks", EQUITY), ("cash_drag", "Cash", CASH)):
+        labels = [a["name"] for a in analysis["summary"]["asset_allocation"] if a.get("counted_as", a["name"]) == kind]
+        if rule_id in rules_shown and labels != [word]:
+            notes.append(f"{word}: the holdings that the file labels {listed(quoted(labels), 10)}.")
+    return notes + _risk_note(analysis)
+
+
+def _risk_note(analysis: dict) -> list[str]:
+    """Said only when the sources disagreed. The household's own answer is never mentioned."""
+    state, answer = analysis["risk"], analysis["risk_tolerance"]
+    if answer == TO_CONFIRM:
+        return ["Your risk tolerance is still to be confirmed, so this report does not state one."]
+    if not state["confirmed_at"]:
+        return []
+    in_file = [a["answer"] for a in state["file"]]
+    file_says = "" if in_file == [answer] and state["file_complete"] else (
+        f" The portfolio file gives {listed(in_file) if state['file_complete'] else 'more than one answer'}.")
+    day = written_day(datetime.fromisoformat(state["confirmed_at"]))
+    return [f"Your advisor confirmed the risk tolerance {answer} on {day}.{file_says}"]
+
+
 def build(db_path, analysis_id: int, draft: Draft) -> tuple[dict, dict]:
     """Derive report content and its source references from current records.
 
@@ -212,25 +269,18 @@ def build(db_path, analysis_id: int, draft: Draft) -> tuple[dict, dict]:
     names = compliance.names_for_written_text(analysis)
     _check_language(draft.client_summary, "The client summary", names)
     current = {item["finding_id"]: item for item in reviews.get_reviews(db_path, analysis_id)["items"]}
+    include = {choice.finding_id: choice.include for choice in draft.findings
+               if _as_seen(current, choice.finding_id, choice.review_version)}
+    findings = [item for item in current.values() if item["in_force"]]
+    if undecided := [item["flag"]["title"] for item in findings if item["finding_id"] not in include]:
+        raise ReportConflict(f"Choose whether the client sees {listed(quoted(undecided))}. "
+                             "Reload and preview the report again.")
     follow_ups, review_refs = [], []
     for selected in draft.follow_ups:
-        item = current.get(selected.finding_id)
-        if item is None:
-            raise ReportNotFound("A selected finding does not belong to this analysis.")
-        if not item["in_force"]:
-            raise ReportConflict(f"“{item['flag']['title']}” is no longer a finding to discuss. "
-                                 "Reload and preview the report again.")
-        if item["version"] != selected.review_version:
-            raise ReportConflict(
-                f"The review for “{item['flag']['title']}” changed (now revision {item['version']}). "
-                "Reload and preview the report again."
-            )
+        item = _as_seen(current, selected.finding_id, selected.review_version)
         _check_language(selected.client_text, f"The follow-up for “{item['flag']['title']}”", names)
-        shown = _for_client(item["flag"])
-        follow_ups.append({
-            "title": shown["title"], "severity": shown["severity"],
-            "status": STATUS_LABELS[item["status"]], "client_text": selected.client_text,
-        })
+        follow_ups.append({"title": for_client(item["flag"])["title"], "status": STATUS_LABELS[item["status"]],
+                           "client_text": selected.client_text})
         review_refs.append({"finding_id": selected.finding_id, "version": item["version"],
                             "status": item["status"]})
 
@@ -243,8 +293,8 @@ def build(db_path, analysis_id: int, draft: Draft) -> tuple[dict, dict]:
             raise ReportConflict("The household snapshot attached to this analysis does not match your selection. Reload and preview again.")
         household = _household_block(attached, draft.household)
 
-    sections = brief["sections"]
-    snap = sections["portfolio_snapshot"]
+    shown = [item["flag"] for item in findings if include[item["finding_id"]]]
+    snap = brief["sections"]["portfolio_snapshot"]
     content = {
         "title": "Client Portfolio Review",
         "prepared_for": household["name"] if household else None,
@@ -258,7 +308,9 @@ def build(db_path, analysis_id: int, draft: Draft) -> tuple[dict, dict]:
             "holdings_count": snap["holdings_count"], "risk_tolerance": snap["risk_tolerance"],
             "client_goal": snap["client_goal"], "asset_allocation": snap["asset_allocation"],
         },
-        "review_items": [_for_client(item) for item in sections["key_review_items"]],
+        "review_items": [for_client(flag) for flag in shown],
+        "no_review_items": ("No findings are included in this report." if findings else
+                            "No review thresholds were exceeded for this portfolio."),
         "follow_ups": follow_ups,
         "household": household,
         "scope_statement": (
@@ -266,7 +318,7 @@ def build(db_path, analysis_id: int, draft: Draft) -> tuple[dict, dict]:
             f"(SHA-256 {analysis['file_sha256'][:12]}…). It does not establish that this file includes "
             "every account the household holds."
         ),
-        "data_notes": sections["data_assumptions"],
+        "data_notes": _notes(analysis, {flag["rule_id"] for flag in shown}, household),
         "disclaimer": REPORT_DISCLAIMER,
     }
     sources = {
@@ -275,6 +327,9 @@ def build(db_path, analysis_id: int, draft: Draft) -> tuple[dict, dict]:
         "brief_generator": brief["generator"],
         "household": None if household is None else {
             "household_id": draft.household.household_id, "version": draft.household.version},
+        # Every finding, so the record shows what the advisor left out.
+        "findings": [{"finding_id": item["finding_id"], "title": item["flag"]["title"], "version": item["version"],
+                      "status": item["status"], "included": include[item["finding_id"]]} for item in findings],
         "reviews": review_refs,
     }
     return content, sources
@@ -305,7 +360,12 @@ def render_markdown(content: dict, stamp: dict) -> str:
     if content["prepared_for"]:
         lines += [f"Prepared for: {content['prepared_for']}", ""]
     lines += [f"> {_stamp_text(stamp)}", "", "## Summary", "", content["client_summary"], "",
-              f"## Analyzed portfolio — {p['source_name']}", "",
+              "## Points to discuss", ""]
+    lines += [f"- **{i['title']}:** {i['message']}" for i in content["review_items"]] or [content["no_review_items"]]
+    if content["follow_ups"]:
+        lines += ["", "## Agreed follow-ups", ""]
+        lines += [f"- **{f['title']}** ({f['status']}): {f['client_text']}" for f in content["follow_ups"]]
+    lines += ["", f"## Analyzed portfolio — {p['source_name']}", "",
               f"> {content['scope_statement']}", "",
               f"- Total value: {_money(p['total_market_value'])}",
               f"- Unrealized gain/loss: {_money(p['total_unrealized_gain_loss'])}",
@@ -314,12 +374,6 @@ def render_markdown(content: dict, stamp: dict) -> str:
               f"- Analysis #{p['analysis_id']}, engine v{p['engine_version']}, analyzed {_when(p['analyzed_at'])}",
               "", "| Asset class | Value | Weight |", "|---|---|---|"]
     lines += [f"| {a['name']} | {_money(a['market_value'])} | {a['weight_pct']}% |" for a in p["asset_allocation"]]
-    lines += ["", "## Review items", ""]
-    lines += [f"- **[{i['severity'].upper()}] {i['title']}** — {i['message']}" for i in content["review_items"]] or [
-        "- No review thresholds were exceeded for this portfolio."]
-    lines += ["", "## Agreed follow-ups", ""]
-    lines += [f"- **{f['title']}** ({f['status']}): {f['client_text']}" for f in content["follow_ups"]] or [
-        "- No follow-ups were selected for this report."]
     h = content["household"]
     if h:
         lines += ["", f"## Household context — {h['name']}", "",
@@ -354,7 +408,14 @@ def render_html(content: dict, stamp: dict) -> str:
     out += [f"<p class='stamp {'draft' if stamp['kind'] == 'draft' else 'approved'}'>{_esc(_stamp_text(stamp))}</p>",
             "<h2>Summary</h2>",
             *[f"<p>{_esc(par)}</p>" for par in content["client_summary"].split("\n") if par.strip()],
-            f"<h2>Analyzed portfolio — {_esc(p['source_name'])}</h2>",
+            "<h2>Points to discuss</h2>",
+            *([f"<div class='review-item'><h3>{_esc(i['title'])}</h3><p>{_esc(i['message'])}</p></div>"
+               for i in content["review_items"]] or [f"<p>{_esc(content['no_review_items'])}</p>"])]
+    if content["follow_ups"]:
+        out += ["<h2>Agreed follow-ups</h2><ul>",
+                *[f"<li><strong>{_esc(f['title'])}</strong> ({_esc(f['status'])}): {_esc(f['client_text'])}</li>"
+                  for f in content["follow_ups"]], "</ul>"]
+    out += [f"<h2>Analyzed portfolio — {_esc(p['source_name'])}</h2>",
             f"<p class='scope'>{_esc(content['scope_statement'])}</p><ul>",
             f"<li>Total value: {_money(p['total_market_value'])}</li>",
             f"<li>Unrealized gain/loss: {_money(p['total_unrealized_gain_loss'])}</li>",
@@ -364,18 +425,7 @@ def render_html(content: dict, stamp: dict) -> str:
             "<table class='short'><thead><tr><th>Asset class</th><th class='num'>Value</th><th class='num'>Weight</th></tr></thead><tbody>",
             *[f"<tr><td>{_esc(a['name'])}</td><td class='num'>{_money(a['market_value'])}</td><td class='num'>{a['weight_pct']}%</td></tr>"
               for a in p["asset_allocation"]],
-            "</tbody></table><h2>Review items</h2>"]
-    if content["review_items"]:
-        out += [f"<div class='review-item sev-{_esc(i['severity'])}'><h3>[{_esc(i['severity'].upper())}] "
-                f"{_esc(i['title'])}</h3><p>{_esc(i['message'])}</p></div>" for i in content["review_items"]]
-    else:
-        out.append("<p>No review thresholds were exceeded for this portfolio.</p>")
-    out.append("<h2>Agreed follow-ups</h2>")
-    if content["follow_ups"]:
-        out += ["<ul>", *[f"<li><strong>{_esc(f['title'])}</strong> ({_esc(f['status'])}): {_esc(f['client_text'])}</li>"
-                          for f in content["follow_ups"]], "</ul>"]
-    else:
-        out.append("<p>No follow-ups were selected for this report.</p>")
+            "</tbody></table>"]
     h = content["household"]
     if h:
         out += [f"<h2>Household context — {_esc(h['name'])}</h2>",

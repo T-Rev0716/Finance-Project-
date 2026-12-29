@@ -21,6 +21,9 @@ WIDTHS = {'desktop': 1360, 'mobile': 390}
 OLD_LIMIT = re.compile(r'(?<![\d.,$])(?:20|35|10|60)(?:\.0+)?\s?%')
 
 
+PREPARE = {'brief': 'Prepare brief', 'report': 'Prepare client report'}
+
+
 def verify_review_settings(page, db_path):
     """Every page shows the limits saved with its analysis. This one was made with four other limits."""
     file = BACKEND / 'tests' / 'data' / 'between_settings.csv'
@@ -30,12 +33,13 @@ def verify_review_settings(page, db_path):
         'portfolio': ['30% review setting for one sector'],
         'compare': ['Cash, 5% review setting: above it today', '50% review setting: above it today'],
         'brief': ['one company above 15.0%, one sector above 30.0%, cash above 5.0%, and stocks above 50.0%'],
+        'report': ['The client reads: Cash is 7.0% of the portfolio.'],
     }
     for tab, texts in expected.items():
         page.goto(f'{APP_ORIGIN}/workspace?analysis={aid}&tab={tab}')
         main = page.get_by_role('main')
-        if tab == 'brief':
-            main.get_by_role('button', name='Prepare brief').click()
+        if tab in PREPARE:
+            main.get_by_role('button', name=PREPARE[tab]).click()
         for text in texts:
             expect(main).to_contain_text(text)
         spoken = main.locator('[aria-label]').evaluate_all("nodes => nodes.map(n => n.getAttribute('aria-label')).join(' ')")

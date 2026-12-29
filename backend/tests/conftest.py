@@ -1,9 +1,13 @@
+import html
+import io
 import os
+import re
 import sys
 import time
 from pathlib import Path
 
 import pytest
+from pypdf import PdfReader
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
@@ -45,6 +49,38 @@ def api_client():
 
     return TestClient(main.app, headers=AUTH_HEADERS)
 
+
+def report_draft(client, analysis_id: int, *, leave_out: tuple[str, ...] = (), **changes) -> dict:
+    """What the report screen sends. Every finding is ticked as it starts, except the rules in leave_out."""
+    offered = client.get(f"/analyses/{analysis_id}/reports/draft").json()
+    rules = {i["finding_id"]: i["flag"]["rule_id"] for i in client.get(f"/analyses/{analysis_id}/reviews").json()["items"]}
+    findings = [{"finding_id": r["finding_id"], "review_version": r["version"],
+                 "include": r["include"] and rules[r["finding_id"]] not in leave_out} for r in offered["reviews"]]
+    return {"brief_id": offered["brief_id"], "client_summary": offered["client_summary"], "findings": findings, **changes}
+
+
+def approve_report(client, analysis_id: int, draft: dict) -> tuple[dict, dict]:
+    """The preview and the approved record of a draft."""
+    preview = client.post(f"/analyses/{analysis_id}/reports/preview", json=draft)
+    assert preview.status_code == 200, preview.text
+    approved = client.post(f"/analyses/{analysis_id}/reports", json={
+        "draft": draft, "preview_sha256": preview.json()["preview_sha256"]})
+    assert approved.status_code == 201, approved.text
+    return preview.json(), approved.json()
+
+
+def report_files(client, report_id: int) -> dict[str, bytes]:
+    files = {fmt: client.get(f"/reports/{report_id}/{fmt}") for fmt in ("markdown", "html", "pdf")}
+    assert all(r.status_code == 200 for r in files.values())
+    return {fmt: r.content for fmt, r in files.items()}
+
+
+def as_text(files: dict[str, bytes]) -> dict[str, str]:
+    """What a reader of each file sees, without page styles and line breaks."""
+    pdf = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(files["pdf"])).pages)
+    page = html.unescape(re.sub(r"<[^>]+>", " ", files["html"].decode().split("</style>")[1]))
+    return {fmt: re.sub(r"\s+", " ", text)
+            for fmt, text in (("markdown", files["markdown"].decode()), ("html", page), ("pdf", pdf))}
 
 
 def save_old_analysis(db_path, source_name: str, *, with_brief: bool = False) -> int:

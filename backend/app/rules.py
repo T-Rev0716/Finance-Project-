@@ -3,17 +3,18 @@
 Each rule returns zero or more Flags. Every flag carries:
 - rule_id and the exact threshold that was applied (see review_settings.py),
 - evidence: the uploaded-data values that triggered it,
+- client: the same finding in words for the client (see client_wording.py),
 so every finding traces back to the CSV and a deterministic rule.
 
-All messages use advisor-support language (review, evaluate, consider,
-may indicate) and are checked by the compliance guard before returning.
+A message states what the file shows and what to confirm. It does not say what the number means
+for the client, because a percentage cannot show that. The compliance guard checks every text.
 """
 
 import json
 from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field, asdict
 
-from . import compliance
+from . import client_wording, compliance
 from .classification import (
     CASH, COMPANY, EQUITY, FUND, NOT_BROKEN_DOWN, SECTORS, TREASURY, UNCLASSIFIED, bounds, could_be, exposure, is_share, sector_of,
     type_from_name,
@@ -21,7 +22,7 @@ from .classification import (
 from .ingestion import Portfolio
 from .limits import Measured, dollars, exceeds, pct_text, percent, share_text, shown
 from .review_settings import REVIEW_SETTINGS, ReviewSettings
-from .wording import listed, quoted, usual
+from .wording import listed, quoted, usual, with_article
 
 
 @dataclass
@@ -32,6 +33,10 @@ class Flag:
     message: str
     threshold: str
     evidence: dict = field(default_factory=dict)
+    client: dict = field(init=False)
+
+    def __post_init__(self):
+        self.client = client_wording.write(self.rule_id, self.evidence)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -101,9 +106,11 @@ def _one(rows) -> str:
     return "company" if rows["security_type"].iloc[0] == COMPANY else "holding"
 
 
-def _weight(share: Measured) -> dict:
-    """Evidence shared by the weight rules. above_by appears when rounding hides the excess."""
-    return {"portfolio_total": dollars(share.whole), "weight_pct": share.pct,
+def _weight(share: Measured, prefix: str = "") -> dict:
+    """Evidence shared by the weight rules. highest_pct appears when a label in the file leaves an
+    amount open, and above_by when rounding hides the excess."""
+    return {"portfolio_total": dollars(share.whole), f"{prefix}weight_pct": share.pct,
+            **({} if share.highest_pct is None else {f"{prefix}highest_pct": share.highest_pct}),
             **({} if share.above_by is None else {"above_by": share.above_by})}
 
 
@@ -124,8 +131,7 @@ def rule_single_holding_concentration(portfolio: Portfolio, settings: ReviewSett
                 title=f"Concentration review: {ticker}",
                 message=(
                     f"{name} ({ticker}) is {share.share} of the portfolio{' in directly held shares' if shares else ''}, "
-                    f"{share.above} the {share.limit} review threshold for one {_one(rows)}. "
-                    "This may indicate concentration risk; consider reviewing position sizing with the client."
+                    f"{share.above} the {share.limit} review threshold for one {_one(rows)}."
                 ),
                 threshold=f"single company or issuer > {share.limit} of portfolio",
                 evidence={
@@ -150,7 +156,7 @@ def rule_sector_concentration(portfolio: Portfolio, settings: ReviewSettings) ->
         share = Measured(value, value + _cents(unknown), total, settings.sector_max_pct)
         if not share.exceeded:
             break
-        further = (f"A further {share_text(_cents(broad), total)} is in {_not_broken_down(broad)} this file does not break down. "
+        further = (f" A further {share_text(_cents(broad), total)} is in {_not_broken_down(broad)} this file does not break down."
                    if _cents(broad) else "")
         flags.append(
             Flag(
@@ -159,8 +165,7 @@ def rule_sector_concentration(portfolio: Portfolio, settings: ReviewSettings) ->
                 title=f"Sector concentration review: {sector}",
                 message=(
                     f"Reported {sector} holdings are {share.share} of the portfolio, {share.above} the {share.limit} "
-                    f"review threshold. {further}This may indicate sector concentration; consider evaluating "
-                    "diversification across sectors."
+                    f"review threshold.{further}"
                 ),
                 threshold=f"recognized sector > {share.limit} of portfolio",
                 evidence={
@@ -188,9 +193,8 @@ def rule_cash_drag(portfolio: Portfolio, settings: ReviewSettings) -> list[Flag]
             severity="medium",
             title="Cash allocation review",
             message=(
-                f"Cash represents {cash.share} of the portfolio, {cash.above} the {cash.limit} review threshold. "
-                "This may indicate cash drag; consider reviewing whether the cash level aligns with the client's "
-                "goals and timeline."
+                f"Cash is {cash.share} of the portfolio, {cash.above} the {cash.limit} review threshold. "
+                "Confirm what it is for, when it will be needed and how easily it can be reached."
             ),
             threshold=f"cash > {cash.limit} of portfolio",
             evidence={
@@ -215,24 +219,20 @@ def equity_mismatch(equity: Measured) -> list[Flag]:
     """The finding for a client whose risk answer is Conservative."""
     if not equity.exceeded:
         return []
-    weight = _weight(equity)
-    weight["equity_weight_pct"] = weight.pop("weight_pct")
     return [
         Flag(
             rule_id="risk_tolerance_mismatch",
             severity="high",
             title="Risk tolerance alignment review",
             message=(
-                f"The client's stated risk tolerance is Conservative, but equities represent {equity.share} of the "
-                f"portfolio, {equity.above} the {equity.limit} review threshold for conservative profiles. This may "
-                "indicate a mismatch between the portfolio and the client's risk profile; consider discussing whether "
-                "the allocation profile remains aligned with the client's stated risk tolerance."
+                f"Stocks are {equity.share} of the portfolio, {equity.above} the {equity.limit} review threshold used "
+                "for a Conservative answer. This is a prompt to talk, not a suitability result."
             ),
             threshold=f"risk_tolerance == Conservative and equity > {equity.limit} of portfolio",
             evidence={
                 "risk_tolerance": "Conservative",
                 "equity_market_value": dollars(equity.low),
-                **weight,
+                **_weight(equity, "equity_"),
             },
         )
     ]
@@ -256,7 +256,7 @@ def rule_taxable_unrealized_loss(portfolio: Portfolio, _settings: ReviewSettings
                 severity="info",
                 title=f"Tax-related review consideration: {row.ticker}",
                 message=(
-                    f"{row.security_name} ({row.ticker}) in a {row.account_type} account shows an "
+                    f"{row.security_name} ({row.ticker}) in {with_article(row.account_type)} account shows an "
                     f"unrealized loss of ${abs(row.unrealized_gain_loss):,.2f}. This may indicate a "
                     "tax-related review consideration; consider evaluating it with the client and a "
                     "qualified tax professional. This is a data observation, not tax, legal, or "

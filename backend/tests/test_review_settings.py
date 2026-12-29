@@ -9,7 +9,7 @@ import pytest
 from app import db, main, service
 from app.brief import brief_to_html, brief_to_markdown
 from app.review_settings import BEFORE_THEY_WERE_STORED, REVIEW_SETTINGS, ReviewSettings
-from tests.conftest import BACKEND_DIR, REPO_ROOT, SAMPLES_DIR, api_client, save_old_analysis
+from tests.conftest import BACKEND_DIR, REPO_ROOT, SAMPLES_DIR, api_client, report_draft, save_old_analysis
 
 OTHER = ReviewSettings(single_company_max_pct=15, sector_max_pct=30, cash_max_pct=5, conservative_equity_max_pct=50)
 ORIGINAL = {"single_company_max_pct": 20.0, "sector_max_pct": 35.0, "cash_max_pct": 10.0, "conservative_equity_max_pct": 60.0}
@@ -35,17 +35,6 @@ def analyze(csv: str, settings: ReviewSettings = REVIEW_SETTINGS) -> int:
     return service.analyze_csv(csv.encode(), "between.csv", main.DB_PATH, settings)["analysis_id"]
 
 
-def approve(client, aid: int) -> dict[str, str]:
-    """An approved client report, as text."""
-    draft = client.get(f"/analyses/{aid}/reports/draft").json()
-    body = {"brief_id": draft["brief_id"], "client_summary": draft["client_summary"], "follow_ups": []}
-    preview = client.post(f"/analyses/{aid}/reports/preview", json=body)
-    assert preview.status_code == 200, preview.text
-    report = client.post(f"/analyses/{aid}/reports", json={"draft": body, "preview_sha256": preview.json()["preview_sha256"]})
-    assert report.status_code == 201, report.text
-    return {fmt: client.get(f"/reports/{report.json()['id']}/{fmt}").text for fmt in ("markdown", "html")}
-
-
 def everything_written(client, aid: int) -> dict[str, str]:
     """All the text the app gives out for one analysis, by where it appears."""
     brief = client.get(f"/analyses/{aid}/brief").json()
@@ -60,7 +49,7 @@ def everything_written(client, aid: int) -> dict[str, str]:
         "brief": json.dumps(brief, ensure_ascii=False),
         "brief markdown": brief_to_markdown(brief),
         "brief html": brief_to_html(brief).split("</style>")[1],
-        **{f"report {fmt}": text.split("</style>")[-1] for fmt, text in approve(client, aid).items()},
+        "report": client.post(f"/analyses/{aid}/reports/preview", json=report_draft(client, aid)).json()["html"].split("</style>")[1],
     }
 
 
@@ -83,7 +72,7 @@ def test_no_page_brief_or_report_shows_an_old_number(client):
     """The acceptance test for the settings: all four changed, and nothing still states a former one."""
     written = everything_written(client, analyze(BETWEEN, OTHER))
     assert {where: found for where, text in written.items() if (found := OLD_NUMBER.findall(text))} == {}
-    for where in ("brief", "brief markdown", "brief html", "report markdown", "report html"):
+    for where in ("brief", "brief markdown", "brief html"):
         assert ("Review settings: one company above 15.0%, one sector above 30.0%, cash above 5.0%, and stocks above "
                 "50.0% for a Conservative answer.") in written[where], where
     thresholds = {t["rule_id"]: t["threshold_pct"] for t in json.loads(written["compare"])["thresholds"]}
@@ -93,7 +82,7 @@ def test_no_page_brief_or_report_shows_an_old_number(client):
 def test_the_search_for_old_numbers_finds_them(client):
     """The test above proves nothing if its pattern misses the way a limit is written."""
     written = everything_written(client, analyze(BETWEEN))
-    for where in ("brief", "brief markdown", "brief html", "report markdown", "report html"):
+    for where in ("brief", "brief markdown", "brief html"):
         assert set(OLD_NUMBER.findall(written[where])) >= {"20.0%", "35.0%", "10.0%", "60.0%"}, where
 
 

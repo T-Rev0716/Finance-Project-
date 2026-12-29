@@ -1,11 +1,14 @@
-import { API_BASE, apiFetch, Flag, ReviewStatus } from "./api";
+import { API_BASE, apiFetch, ReviewStatus } from "./api";
 
 export type ReportFormat = "markdown" | "html" | "pdf";
 
 export interface DraftReview {
   finding_id: string;
   title: string;
-  severity: Flag["severity"];
+  /** The sentence the client reads. The app writes it, never a language model. */
+  client_message: string;
+  /** Whether the finding starts ticked. */
+  include: boolean;
   status: ReviewStatus;
   version: number;
   internal_note: string;
@@ -30,6 +33,8 @@ export interface DraftDefaults {
 export interface ReportDraft {
   brief_id: number;
   client_summary: string;
+  /** One entry for every finding, so that none is left out by accident. */
+  findings: { finding_id: string; review_version: number; include: boolean }[];
   follow_ups: { finding_id: string; review_version: number; client_text: string }[];
   household: {
     household_id: number;
@@ -40,9 +45,15 @@ export interface ReportDraft {
   } | null;
 }
 
+export interface ReportSources {
+  /** Every finding. Reports approved before the tick boxes existed have no list. */
+  findings?: { finding_id: string; title: string; status: ReviewStatus; included: boolean }[];
+}
+
 export interface ReportPreview {
   preview_sha256: string;
   html: string;
+  sources: ReportSources;
 }
 
 export interface ApprovedReport {
@@ -50,6 +61,7 @@ export interface ApprovedReport {
   analysis_id: number;
   approved_at: string;
   content_sha256: string;
+  sources: ReportSources;
   files: Record<ReportFormat, string>;
 }
 

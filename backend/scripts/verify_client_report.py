@@ -74,7 +74,7 @@ def verify_client_report(page, out):
     page.unroute('**/reports/preview', handler)
 
     summary.fill(summary.input_value() + ' We focused on concentration in technology holdings.')
-    section.get_by_role('checkbox').first.check()
+    section.get_by_role('checkbox', name=re.compile('^Add a follow-up')).first.check()
     expect(section.get_by_text('Internal note (not included):')).to_be_visible()
     section.get_by_role('textbox', name=re.compile('^Client-facing text for')).fill(CLIENT_TEXT)
     section.get_by_role('checkbox', name=re.compile('^Include Browser test household')).check()
@@ -173,7 +173,7 @@ def _check_sources_refresh(page, out):
     expect(section.get_by_text('No household snapshot is attached', exact=False)).to_be_visible()
     summary = section.get_by_label('Client-facing summary', exact=True)
     summary.fill('Summary written before the household was attached.')
-    section.get_by_role('checkbox').first.check()
+    section.get_by_role('checkbox', name=re.compile('^Add a follow-up')).first.check()
     follow_up = section.get_by_role('textbox', name=re.compile('^Client-facing text for'))
     follow_up.fill('Follow-up written before refreshing.')
 

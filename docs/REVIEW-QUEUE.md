@@ -52,7 +52,8 @@ Update: household profiles and valuation dates are now implemented in the subseq
 household increment; see [HOUSEHOLDS.md](HOUSEHOLDS.md) and [ROADMAP.md](ROADMAP.md).
 The original scope notes below describe the review-queue increment in isolation.
 
-Notes remain internal, separate from client reports and LLM input. Household entities,
+Notes remain internal, separate from client reports and LLM input. Resolving a finding also
+unticks it in the client report, where the advisor can tick it again. Household entities,
 review ownership/authentication, valuation dates, follow-up due dates, and explicit
 selection of notes for a meeting report are later increments. Existing generated briefs
 remain cached financial snapshots; review edits do not imply their text changed.

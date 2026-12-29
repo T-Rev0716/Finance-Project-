@@ -190,8 +190,9 @@ def assert_compliant_flags(flags: list) -> None:
     """
     for flag in flags:
         names = Names(exact=_strings(flag.evidence or {}))
-        for field_name in ("title", "message"):
-            assert_compliant_text(getattr(flag, field_name), context=f"{flag.rule_id}.{field_name}", names=names)
+        for reader, texts in (("advisor", vars(flag)), ("client", flag.client)):
+            for field_name in ("title", "message"):
+                assert_compliant_text(texts[field_name], f"{flag.rule_id}.{field_name} for the {reader}", names)
         if flag.rule_id.startswith("tax_") or "tax-loss" in flag.message.lower():
             evidence = flag.evidence or {}
             if evidence.get("account_type") not in (None,) and evidence.get("is_retirement_account"):

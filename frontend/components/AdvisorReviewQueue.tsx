@@ -2,14 +2,12 @@
 
 import { useEffect, useState } from "react";
 
-import { AnalysisResult, FindingReview, RISK_ANSWERS, ReviewSaveError, ReviewStatus, RiskAnswer, getReviews, saveReview } from "@/lib/api";
+import { AnalysisResult, FindingReview, RISK_ANSWERS, RISK_CONFLICT, ReviewSaveError, ReviewStatus, RiskAnswer, getReviews, saveReview } from "@/lib/api";
 import { describeEvidence, findingMeasure, formatDateTime, formatDay, formatPct, formatShare } from "@/lib/format";
 import { isUnsaved, useUnsaved } from "@/lib/unsaved";
 
 import RiskAnswers from "./RiskAnswers";
 import { Alert, DuePill, EmptyState, Loading, STATUS_LABELS, PriorityPill, SetAsidePill, StatusPill, ThresholdGauge } from "./ui";
-
-const RISK_CONFLICT = "risk_answer_conflict";
 
 const FILTERS = ["all", "open", "discussed", "follow_up", "resolved"] as const;
 const draftKey = (findingId: string) => `review-${findingId}`;
@@ -24,13 +22,13 @@ function merge(latest: FindingReview[], shown: FindingReview[]): FindingReview[]
 export default function AdvisorReviewQueue({
   result,
   revision,
-  onRiskAnswer,
+  onSaved,
   onProgress,
 }: {
   result: AnalysisResult;
   /** Goes up when the risk answer or the household changes, which can change the findings. */
   revision: number;
-  onRiskAnswer: () => void;
+  onSaved: (review: FindingReview) => void;
   onProgress?: (progress: { resolved: number; total: number }) => void;
 }) {
   const analysisId = result.analysis_id;
@@ -62,7 +60,8 @@ export default function AdvisorReviewQueue({
     <section className="panel" aria-label="Advisor review queue">
       <h2 className="panel-title">Findings to review</h2>
       <p className="mt-1 max-w-prose text-sm text-muted">
-        Notes stay internal. They are never sent to AI, and a client report includes only text you write or copy into it.
+        Notes stay internal. They are never sent to AI, and they reach a client report only if you copy them into it.
+        There you also choose which findings the client sees.
       </p>
       {error && (
         <div className="mt-4">
@@ -102,7 +101,7 @@ export default function AdvisorReviewQueue({
                   item={item}
                   onSaved={(updated) => {
                     setItems((current) => current!.map((i) => (i.finding_id === updated.finding_id ? updated : i)));
-                    if (updated.flag.rule_id === RISK_CONFLICT) onRiskAnswer();
+                    onSaved(updated);
                   }}
                 />
               </div>

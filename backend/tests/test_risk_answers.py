@@ -8,7 +8,7 @@ import pytest
 from app import compliance, db, main, risk
 from app.brief import brief_to_html, brief_to_markdown, generate_brief
 from app.llm_brief import build_input_packet
-from tests.conftest import HEADER, SAMPLES_DIR, api_client, make_csv, save_old_analysis
+from tests.conftest import HEADER, SAMPLES_DIR, api_client, make_csv, report_draft, save_old_analysis
 
 SAMPLE = SAMPLES_DIR / "conservative_mismatch.csv"  # Nine rows, all Conservative, 70% stocks.
 CONFLICT, MISMATCH, LABEL = "risk_answer_conflict", "risk_tolerance_mismatch", "classification_needed"
@@ -82,12 +82,9 @@ def brief_text(client, aid: int) -> str:
 
 
 def report_preview(client, aid: int):
-    draft = client.get(f"/analyses/{aid}/reports/draft").json()
-    if draft["brief_id"] is None:
+    if client.get(f"/analyses/{aid}/reports/draft").json()["brief_id"] is None:
         client.get(f"/analyses/{aid}/brief")
-        draft = client.get(f"/analyses/{aid}/reports/draft").json()
-    return client.post(f"/analyses/{aid}/reports/preview", json={
-        "brief_id": draft["brief_id"], "client_summary": "A summary."})
+    return client.post(f"/analyses/{aid}/reports/preview", json=report_draft(client, aid, client_summary="A summary."))
 
 
 # --- One file, two answers ---
@@ -481,9 +478,9 @@ def test_a_client_report_does_not_reveal_the_households_answer(client):
 def test_a_report_drafted_before_the_answer_changed_is_refused(client):
     aid = upload(client, two_answers())
     client.get(f"/analyses/{aid}/brief")
-    brief_id = client.get(f"/analyses/{aid}/reports/draft").json()["brief_id"]
+    draft = report_draft(client, aid)
     confirm(client, aid, "Conservative")
-    stale = client.post(f"/analyses/{aid}/reports/preview", json={"brief_id": brief_id, "client_summary": "A summary."})
+    stale = client.post(f"/analyses/{aid}/reports/preview", json=draft)
     assert stale.status_code == 409 and "risk answer" in stale.json()["detail"]
     assert client.get(f"/analyses/{aid}/reports/draft").json()["brief_id"] is None  # The screen then writes a new brief.
     assert report_preview(client, aid).json()["content"]["portfolio"]["risk_tolerance"] == "Conservative"

@@ -197,7 +197,7 @@ def _risk_and_goals(analysis: dict) -> str:
 
 
 def _risk_note(analysis: dict) -> str | None:
-    """Said only when the sources disagreed. A client report repeats it, so it does not mention the household."""
+    """Said only when the sources disagreed."""
     state = analysis["risk"]
     if analysis["risk_tolerance"] == TO_CONFIRM:
         now = "The client's risk tolerance is not confirmed, so this document leaves it open."
@@ -560,7 +560,9 @@ def brief_to_markdown(brief: dict) -> str:
 _HTML_STYLE = """
   :root { color-scheme: light; }
   body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; font-size: 15px; color: #1e293b;
-         max-width: 820px; margin: 2.5rem auto; padding: 0 2rem 3rem; line-height: 1.55; }
+         max-width: 820px; margin: 2.5rem auto; padding: 0 2rem 3rem; line-height: 1.55;
+         overflow-wrap: anywhere; }  /* File names and fingerprints are longer than a phone is wide. */
+  table { overflow-wrap: normal; }
   h1 { font-size: 1.9rem; line-height: 1.15; letter-spacing: -.02em; color: #0f172a; margin: 0 0 .3rem; }
   .report-meta { border-top: 3px solid #115e59; border-bottom: 1px solid #cbd5e1;
                  padding: .8rem 0; margin: 1rem 0 1.8rem; font-size: .8rem;

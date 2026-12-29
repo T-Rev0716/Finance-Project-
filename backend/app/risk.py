@@ -12,18 +12,13 @@ import hashlib
 import json
 from datetime import date
 
-from . import rules
+from . import client_wording, rules
 from .ingestion import RISK_ANSWERS, TO_CONFIRM
 from .limits import Measured, shown, to_cents
 from .review_settings import used_by
 from .wording import counted, listed, written_day
 
 CONFLICT, MISMATCH, LABEL = "risk_answer_conflict", "risk_tolerance_mismatch", "classification_needed"
-
-# For a client's own document. They reveal neither the answers nor where each one comes from.
-CLIENT_TITLE = "Risk answer to confirm"
-CLIENT_SENTENCE = ("We have more than one answer on record about how you feel about risk. "
-                   "We would like to confirm which one applies.")
 
 _FIRST_ROW_ONLY = "Multiple risk_tolerance values"  # Before engine 0.3.0 a file kept only its first row's answer.
 
@@ -150,6 +145,12 @@ def _position(finding: dict) -> tuple:
 def _conflict(state: dict, given: list[str], confirmed: str | None, equity: Measured) -> dict:
     told, check = state["household"], rules.equity_check(equity, given)
     names = f": {listed(given, last='or')}" if state["file_complete"] else ""
+    evidence = {
+        "file_answers": file_answers(state),
+        **({"household_answer": told["answer"], "household_as_of": told["as_of"]} if told and told["answer"] else {}),
+        "equity_weight_pct": equity.pct,
+        **({} if equity.highest_pct is None else {"equity_highest_pct": equity.highest_pct}),
+    }
     return {
         "rule_id": CONFLICT,
         "severity": "high" if check["status"] == "undetermined" else "medium",
@@ -158,12 +159,8 @@ def _conflict(state: dict, given: list[str], confirmed: str | None, equity: Meas
             f"The advisor confirmed {confirmed}, and every page now uses it." if confirmed
             else f"{_at_stake(equity, check)} Confirm which answer applies."),
         "threshold": "every source gives the same risk answer",
-        "evidence": {
-            "file_answers": file_answers(state),
-            **({"household_answer": told["answer"], "household_as_of": told["as_of"]} if told and told["answer"] else {}),
-            "equity_weight_pct": equity.pct,
-            **({} if equity.highest_pct is None else {"equity_highest_pct": equity.highest_pct}),
-        },
+        "evidence": evidence,
+        "client": client_wording.write(CONFLICT, evidence),
     }
 
 

@@ -134,6 +134,8 @@ export interface Flag {
 
 export type RiskAnswer = "Conservative" | "Moderate" | "Aggressive";
 export const RISK_ANSWERS: RiskAnswer[] = ["Conservative", "Moderate", "Aggressive"];
+/** The finding that asks which of several risk answers applies. Its review can hold an answer. */
+export const RISK_CONFLICT = "risk_answer_conflict";
 
 /** What each source says about the client's risk tolerance. More than one possible answer means it is still open. */
 export interface RiskState {
