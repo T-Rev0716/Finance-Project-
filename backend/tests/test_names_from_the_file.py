@@ -37,6 +37,8 @@ FILES = {
     "over the single-holding limit": (_file(f"{BEST_BUY},1,25000,20000,Taxable,Moderate,Growth"), "portfolio.csv"),
     "at a loss in a taxable account": (_file(f"{BEST_BUY},1,2000,3000,Taxable,Moderate,Growth"), "portfolio.csv"),
     "among the top holdings": (_file(f"{BEST_BUY},1,18000,15000,Taxable,Moderate,Growth"), "portfolio.csv"),
+    "in a small holding that no finding mentions": (
+        _file("BUY,Alpha Research,Guaranteed Bond,Guaranteed,1,9000,8000,Taxable,Moderate,Growth"), "portfolio.csv"),
     "guaranteed account": (
         _file("GIA,Guaranteed Interest Account,Fixed Income,Insurance,1,18000,18000,Traditional IRA,Moderate,Growth"),
         "portfolio.csv"),
@@ -125,6 +127,14 @@ def test_client_goal_does_not_unlock_a_promise_in_typed_text(client):
     assert client.post(f"/analyses/{aid}/reports/preview", json=draft).status_code == 422
 
 
+def test_a_file_name_without_an_ending_is_ordinary_words(client):
+    for name, status in (("guaranteed.csv", 200), ("guaranteed", 422)):
+        aid = _upload(client, FILES["among the top holdings"][0], name)
+        client.get(f"/analyses/{aid}/brief")
+        draft = _draft(client, aid, summary=f"The figures come from {name}")
+        assert client.post(f"/analyses/{aid}/reports/preview", json=draft).status_code == status
+
+
 def test_rejected_text_says_how_to_write_a_holding(client):
     aid = _upload(client, FILES["over the single-holding limit"][0])
     client.get(f"/analyses/{aid}/brief")
@@ -138,6 +148,8 @@ def test_the_apps_own_sentences_are_still_checked():
     compliance.assert_compliant_text("Best Buy Co Inc (BBY) is 25% of the portfolio.", names=names)
     with pytest.raises(compliance.ComplianceError):
         compliance.assert_compliant_text("Consider whether to sell Best Buy Co Inc (BBY).", names=names)
+    # A name counts as a whole word only.
+    assert compliance.find_violations("Loan Guaranteed", compliance.Names(exact=["Loan Guarantee"])) == ["Guaranteed"]
 
 
 def test_a_name_beside_the_apps_words_never_completes_a_banned_phrase(tmp_path):

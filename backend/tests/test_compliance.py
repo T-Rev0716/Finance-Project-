@@ -43,5 +43,15 @@ def test_all_sample_flag_output_is_compliant(samples_dir):
             compliance.assert_compliant_text(flag.threshold)
 
 
+def test_a_tax_note_on_a_retirement_account_is_refused(samples_dir):
+    """The rule never writes one. This guard is the second lock."""
+    flags = run_rules(load_portfolio((samples_dir / "margaret_retiree_tech_heavy.csv").read_bytes()))
+    note = next(f for f in flags if f.rule_id == "tax_review_taxable_loss")
+    compliance.assert_compliant_flags([note])
+    note.evidence["is_retirement_account"] = True
+    with pytest.raises(compliance.ComplianceError, match="retirement account"):
+        compliance.assert_compliant_flags([note])
+
+
 def test_disclaimer_is_compliant():
     compliance.assert_compliant_text(DISCLAIMER)
