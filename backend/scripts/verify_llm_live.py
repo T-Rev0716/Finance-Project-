@@ -43,7 +43,7 @@ from app.brief import (  # noqa: E402
     brief_to_markdown,
     generate_brief,
 )
-from app.llm import LLMConfig  # noqa: E402
+from app.llm import LLMConfig, placeholder_settings  # noqa: E402
 from app.service import analyze_csv  # noqa: E402
 
 SAMPLES_DIR = BACKEND_DIR.parent / "data" / "samples"
@@ -63,6 +63,9 @@ def main() -> int:
     config = LLMConfig.from_env()
     if not config.is_configured:
         print("SKIPPED: no LLM provider is configured.")
+        if placeholder_settings():
+            print("These settings still contain template text, not real values: "
+                  + ", ".join(placeholder_settings()))
         print("Set ADVISORLENS_LLM_PROVIDER / _MODEL / _API_KEY (see --help), or use")
         print("ADVISORLENS_LLM_PROVIDER=mock for a keyless demo of this pipeline.")
         return 1 if args.strict else 0
@@ -107,7 +110,7 @@ def main() -> int:
 
     banned = []
     for text in _walk_strings(sections):
-        banned += compliance.find_violations(text)
+        banned += compliance.find_violations(text, compliance.names_in_analysis(analysis))
     narrative = [
         *sections["executive_summary"],
         *(i["message"] for i in sections["key_review_items"]),
@@ -116,7 +119,7 @@ def main() -> int:
         *sections["follow_up_items"],
     ]
     for text in narrative:
-        banned += compliance.find_llm_violations(text)
+        banned += compliance.find_llm_violations(text, compliance.names_for_written_text(analysis, goal=True))
     checks.append(("no banned phrases", not banned, f"found {banned}" if banned else ""))
 
     markdown = brief_to_markdown(brief)

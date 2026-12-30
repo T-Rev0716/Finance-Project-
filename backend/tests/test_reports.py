@@ -1,16 +1,12 @@
 """Approved client reports: explicit selection, exact preview, frozen exports."""
 import hashlib
-import io
-import re
 import sqlite3
 from contextlib import closing
 
 import pytest
-from fastapi.testclient import TestClient
-from pypdf import PdfReader
 
 from app import db, main
-from tests.conftest import api_client
+from tests.conftest import api_client, approve_report, as_text, report_draft, report_files
 
 SAMPLE = "margaret_retiree_tech_heavy.csv"
 CLIENT_TEXT = "We agreed to revisit position sizing at the next meeting."
@@ -32,17 +28,6 @@ def _profile(name="Fictional Margaret household", priorities="Keep retirement in
     }
 
 
-def _pdf_text(body: bytes) -> str:
-    text = " ".join(page.extract_text() for page in PdfReader(io.BytesIO(body)).pages)
-    return re.sub(r"\s+", " ", text)
-
-
-def _exports(client, report_id) -> dict:
-    files = {fmt: client.get(f"/reports/{report_id}/{fmt}") for fmt in ("markdown", "html", "pdf")}
-    assert all(r.status_code == 200 for r in files.values())
-    return {fmt: r.content for fmt, r in files.items()}
-
-
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     path = tmp_path / "reports.db"
@@ -62,24 +47,13 @@ def env(tmp_path, monkeypatch):
 
 
 def _draft(client, aid, *, follow_ups=1, household=None):
-    d = client.get(f"/analyses/{aid}/reports/draft").json()
-    texts = [CLIENT_TEXT, CLIENT_TEXT_2]
-    draft = {"brief_id": d["brief_id"], "client_summary": d["client_summary"],
-             "follow_ups": [{"finding_id": r["finding_id"], "review_version": r["version"], "client_text": texts[i]}
-                            for i, r in enumerate(d["reviews"][:follow_ups])]}
+    draft = report_draft(client, aid)
+    draft["follow_ups"] = [{"finding_id": f["finding_id"], "review_version": f["review_version"], "client_text": text}
+                           for f, text in zip(draft["findings"][:follow_ups], [CLIENT_TEXT, CLIENT_TEXT_2])]
     if household:
-        h = d["household"]
-        draft["household"] = {"household_id": h["household_id"], "version": h["version"], **household}
+        attached = client.get(f"/analyses/{aid}/reports/draft").json()["household"]
+        draft["household"] = {"household_id": attached["household_id"], "version": attached["version"], **household}
     return draft
-
-
-def _approve(client, aid, draft):
-    preview = client.post(f"/analyses/{aid}/reports/preview", json=draft)
-    assert preview.status_code == 200, preview.text
-    approved = client.post(f"/analyses/{aid}/reports", json={
-        "draft": draft, "preview_sha256": preview.json()["preview_sha256"]})
-    assert approved.status_code == 201, approved.text
-    return preview.json(), approved.json()
 
 
 def test_draft_defaults_expose_notes_only_to_the_advisor_screen(env):
@@ -94,10 +68,8 @@ def test_draft_defaults_expose_notes_only_to_the_advisor_screen(env):
 def test_unselected_notes_and_context_absent_from_preview_and_every_export(env):
     client, _, aid, _ = env
     draft = _draft(client, aid, follow_ups=2, household={"priorities": True, "goals": True, "accounts": True})
-    preview, report = _approve(client, aid, draft)
-    exports = _exports(client, report["id"])
-    rendered = {"preview": preview["html"], "markdown": exports["markdown"].decode(),
-                "html": exports["html"].decode(), "pdf": _pdf_text(exports["pdf"])}
+    preview, report = approve_report(client, aid, draft)
+    rendered = {"preview": preview["html"], **as_text(report_files(client, report["id"]))}
     for fmt, text in rendered.items():
         for marker in ["INTERNAL-NOTE-0", "INTERNAL-NOTE-1", "INTERNAL-NOTE-2", "INTERNAL-NOTE-3", "INTERNAL-CAPACITY-NOTE"]:
             assert marker not in text, f"{marker} leaked into {fmt}"
@@ -108,9 +80,9 @@ def test_unselected_notes_and_context_absent_from_preview_and_every_export(env):
 def test_nothing_optional_is_included_by_default(env):
     client, _, aid, _ = env
     draft = _draft(client, aid, follow_ups=0)
-    _, report = _approve(client, aid, draft)
-    markdown = _exports(client, report["id"])["markdown"].decode()
-    assert "No follow-ups were selected for this report." in markdown
+    _, report = approve_report(client, aid, draft)
+    markdown = report_files(client, report["id"])["markdown"].decode()
+    assert "follow-up" not in markdown.split("## Disclaimer")[0].lower()
     assert "Household context" not in markdown and "Fictional Margaret household" not in markdown
     assert "INTERNAL" not in markdown
     assert report["sources"]["household"] is None and report["sources"]["reviews"] == []
@@ -119,11 +91,11 @@ def test_nothing_optional_is_included_by_default(env):
 def test_approval_saves_exactly_what_was_previewed(env):
     client, _, aid, _ = env
     draft = _draft(client, aid, household={"priorities": True})
-    preview, report = _approve(client, aid, draft)
+    preview, report = approve_report(client, aid, draft)
     assert report["content"] == preview["content"]
     assert report["sources"] == preview["sources"]
     assert report["content_sha256"] == preview["preview_sha256"]
-    for fmt, body in _exports(client, report["id"]).items():
+    for fmt, body in report_files(client, report["id"]).items():
         assert hashlib.sha256(body).hexdigest() == report["files"][fmt]
 
 
@@ -165,9 +137,9 @@ def test_draft_edited_after_preview_is_not_silently_approved(env):
 def test_approved_report_unchanged_after_every_source_edit(env):
     client, path, aid, household = env
     draft = _draft(client, aid, follow_ups=2, household={"priorities": True, "goals": True, "accounts": True})
-    _, report = _approve(client, aid, draft)
+    _, report = approve_report(client, aid, draft)
     before_record = client.get(f"/reports/{report['id']}").json()
-    before_files = _exports(client, report["id"])
+    before_files = report_files(client, report["id"])
 
     for item in client.get(f"/analyses/{aid}/reviews").json()["items"]:
         assert client.put(f"/analyses/{aid}/reviews/{item['finding_id']}", json={
@@ -179,13 +151,13 @@ def test_approved_report_unchanged_after_every_source_edit(env):
     assert client.post(f"/analyses/{aid}/brief").status_code == 200
 
     assert client.get(f"/reports/{report['id']}").json() == before_record
-    assert _exports(client, report["id"]) == before_files
+    assert report_files(client, report["id"]) == before_files
     assert "Renamed later" not in before_files["markdown"].decode()
 
 
 def test_approved_records_and_files_cannot_be_modified(env):
     client, path, aid, _ = env
-    _, report = _approve(client, aid, _draft(client, aid))
+    _, report = approve_report(client, aid, _draft(client, aid))
     with closing(sqlite3.connect(path)) as conn:
         for statement in [
             "UPDATE approved_reports SET content_json = '{}'",
@@ -201,9 +173,8 @@ def test_approved_records_and_files_cannot_be_modified(env):
 def test_portfolio_and_household_inventory_are_kept_separate(env):
     client, _, aid, _ = env
     draft = _draft(client, aid, household={"accounts": True})
-    _, report = _approve(client, aid, draft)
-    exports = _exports(client, report["id"])
-    for text in [exports["markdown"].decode(), exports["html"].decode(), _pdf_text(exports["pdf"])]:
+    _, report = approve_report(client, aid, draft)
+    for text in as_text(report_files(client, report["id"])).values():
         assert "This report analyzes only the holdings in the portfolio file margaret_retiree_tech_heavy.csv" in text
         assert "does not establish that this file includes every account the household holds" in text
         assert "Household account inventory (advisor-entered, not reconciled)" in text
@@ -249,7 +220,7 @@ def test_direct_advice_wording_in_client_text_is_rejected(env):
 def test_brief_history_is_preserved_and_reports_cite_their_brief(env):
     client, path, aid, _ = env
     first_brief = _draft(client, aid)["brief_id"]
-    _, report = _approve(client, aid, _draft(client, aid))
+    _, report = approve_report(client, aid, _draft(client, aid))
     assert report["sources"]["brief_id"] == first_brief
     client.post(f"/analyses/{aid}/brief")
     with closing(sqlite3.connect(path)) as conn:
@@ -262,8 +233,8 @@ def test_brief_history_is_preserved_and_reports_cite_their_brief(env):
 
 def test_multiple_approvals_are_kept_and_listed_per_analysis(env):
     client, _, aid, _ = env
-    _, first = _approve(client, aid, _draft(client, aid, follow_ups=0))
-    _, second = _approve(client, aid, _draft(client, aid, follow_ups=1))
+    _, first = approve_report(client, aid, _draft(client, aid, follow_ups=0))
+    _, second = approve_report(client, aid, _draft(client, aid, follow_ups=1))
     listed = client.get(f"/analyses/{aid}/reports").json()["reports"]
     assert [r["id"] for r in listed] == [second["id"], first["id"]]
     other = client.post("/analyze/sample/growth_concentrated.csv").json()["analysis_id"]
@@ -279,5 +250,5 @@ def test_missing_records_and_formats(env):
     fresh = client.post("/analyze/sample/growth_concentrated.csv").json()["analysis_id"]
     d = client.get(f"/analyses/{fresh}/reports/draft").json()
     assert d["brief_id"] is None
-    r = client.post(f"/analyses/{fresh}/reports/preview", json={"brief_id": 1, "client_summary": "x"})
+    r = client.post(f"/analyses/{fresh}/reports/preview", json=report_draft(client, fresh, brief_id=1))
     assert r.status_code == 409 and "Generate the review brief" in r.json()["detail"]

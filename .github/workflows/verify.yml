@@ -42,3 +42,23 @@ jobs:
           name: browser-evidence
           path: browser-evidence/
           retention-days: 7
+
+  # Railway builds this image on every deploy; nothing else in these checks would notice if it stopped building.
+  backend-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t advisorlens-api .
+      - name: Export a PDF with the browser inside the image
+        run: >
+          docker run --rm advisorlens-api python -c
+          "from app.pdf_export import html_to_pdf_bytes as pdf; assert pdf('<p>Test</p>')[:5] == b'%PDF-'"
+      - name: Start it with production settings
+        run: |
+          hash=$(docker run --rm advisorlens-api python -c "from app.security import hash_password; print(hash_password('ci-only-test-password'))")
+          docker run -d --name api -p 8000:8000 -e PORT=8000 -e ADVISORLENS_ENV=production \
+            -e ADVISORLENS_BACKEND_SECRET=ci-only-backend-secret-0123456789abcdef \
+            -e ADVISORLENS_DEMO_PASSWORD_HASH="$hash" advisorlens-api
+          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/health || { docker logs api; exit 1; }
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8000/analyses)" = 401

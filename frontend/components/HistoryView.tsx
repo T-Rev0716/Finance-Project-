@@ -2,134 +2,137 @@
 
 import { useEffect, useState } from "react";
 
-import { SavedAnalysis, briefExportUrl, formatMoney, listAnalyses } from "@/lib/api";
+import { SavedAnalysis, briefExportUrl, listAnalyses } from "@/lib/api";
+import { formatDateTime, formatMoney } from "@/lib/format";
+import { portfolioTitle } from "@/lib/samples";
 
-export default function HistoryView({
-  onOpen,
-  onViewBrief,
-  opening,
-}: {
-  onOpen: (id: number) => void;
-  onViewBrief: (id: number) => void;
-  opening: boolean;
-}) {
+import { Alert, EmptyState, Loading } from "./ui";
+
+type Open = (id: number, tab?: string) => void;
+type Filter = "all" | "unresolved" | "resolved";
+
+const unresolved = (a: SavedAnalysis) => a.flag_count - a.resolved_count;
+
+export default function HistoryView({ onOpen }: { onOpen: Open }) {
   const [analyses, setAnalyses] = useState<SavedAnalysis[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
 
   useEffect(() => {
+    let active = true;
     listAnalyses()
-      .then(setAnalyses)
-      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load history."));
-  }, []);
+      .then((list) => {
+        if (active) {
+          setAnalyses(list);
+          setError(null);
+        }
+      })
+      .catch((e) => active && setError(e instanceof Error ? e.message : "Saved analyses could not be loaded."));
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
 
-  if (error) {
-    return (
-      <p className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p>
-    );
-  }
-  if (analyses === null) {
-    return (
-      <p className="flex items-center gap-2 text-sm text-slate-500">
-        <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />
-        Loading saved analyses…
-      </p>
-    );
-  }
-  if (analyses.length === 0) {
-    return (
-      <p className="rounded-md border border-slate-200 bg-white p-4 text-sm text-slate-500">
-        No saved analyses yet. Analyze a sample or upload a CSV — every run is recorded here with
-        its file hash and audit trail.
-      </p>
-    );
-  }
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = analyses?.filter((a) => {
+    if (filter === "unresolved" && unresolved(a) === 0) return false;
+    if (filter === "resolved" && unresolved(a) > 0) return false;
+    const text = [`#${a.id}`, a.source_name, portfolioTitle(a.source_name), a.household_name, a.risk_tolerance, a.client_goal]
+      .join(" ")
+      .toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
 
   return (
-    <section className="rounded-lg border bg-white p-5">
-      <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">
-        Saved analyses
-      </h2>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b text-left text-xs uppercase text-slate-400">
-              <th className="py-2 pr-3">#</th>
-              <th className="py-2 pr-3">Date</th>
-              <th className="py-2 pr-3">Source file</th>
-              <th className="py-2 pr-3">Profile</th>
-              <th className="py-2 pr-3 text-right">Total value</th>
-              <th className="py-2 pr-3 text-right">Review items</th>
-              <th className="py-2 pr-3">Brief</th>
-              <th className="py-2"></th>
+    <div className="space-y-6">
+      <h1 className="text-2xl font-semibold tracking-tight">Analysis history</h1>
+      {error && <Alert action={<button className="btn-secondary" onClick={() => setAttempt((a) => a + 1)}>Try again</button>}>{error}</Alert>}
+      {!analyses && !error && <Loading>Loading saved analyses…</Loading>}
+      {analyses?.length === 0 && (
+        <EmptyState title="No saved analyses yet">Every analysis you run is recorded here with its file fingerprint and audit trail.</EmptyState>
+      )}
+      {analyses && analyses.length > 0 && shown && (
+        <section className="panel" aria-label="Saved analyses">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-0 flex-1 basis-64">
+              <label htmlFor="history-search" className="text-sm font-medium">Search</label>
+              <input id="history-search" type="search" className="field mt-1" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="File, household, profile or goal" />
+            </div>
+            <div>
+              <label htmlFor="history-filter" className="text-sm font-medium">Findings</label>
+              <select id="history-filter" className="field mt-1" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
+                <option value="all">All analyses</option>
+                <option value="unresolved">With unresolved findings</option>
+                <option value="resolved">Nothing left to resolve</option>
+              </select>
+            </div>
+          </div>
+          <p role="status" className="mt-4 text-sm text-muted">
+            {shown.length} of {analyses.length === 100 ? "the latest 100" : analyses.length} {analyses.length === 1 ? "analysis" : "analyses"}
+          </p>
+          {shown.length > 0 ? <AnalysisTable analyses={shown} onOpen={onOpen} /> : <p className="py-6 text-sm text-muted">No analysis matches. Clear the search or choose a different filter.</p>}
+        </section>
+      )}
+    </div>
+  );
+}
+
+export function AnalysisTable({ analyses, onOpen }: { analyses: SavedAnalysis[]; onOpen: Open }) {
+  return (
+    <div className="relative mt-2 overflow-x-auto">
+      <table className="w-full text-sm md:min-w-[44rem]">
+        <thead>
+          <tr className="border-b text-left text-xs text-muted">
+            <th className="py-2 pr-4 font-medium">Portfolio</th>
+            <th className="hidden py-2 pr-4 font-medium md:table-cell">Profile</th>
+            <th className="py-2 pr-4 text-right font-medium">Value</th>
+            <th className="py-2 font-medium md:pr-4">Findings resolved</th>
+            <th className="hidden py-2 pr-4 font-medium md:table-cell">Analyzed</th>
+            <th className="hidden py-2 md:table-cell"><span className="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {analyses.map((a) => (
+            <tr key={a.id}>
+              <td className="py-3 pr-4">
+                <button type="button" onClick={() => onOpen(a.id)} className="text-left font-medium text-accent-text underline-offset-4 hover:underline">
+                  {portfolioTitle(a.source_name)}
+                </button>
+                <span className="block text-muted">#{a.id}{a.household_name ? ` · ${a.household_name}` : ""}</span>
+              </td>
+              <td className="hidden py-3 pr-4 text-muted md:table-cell">{a.risk_tolerance}<span className="block">{a.client_goal}</span></td>
+              <td className="py-3 pr-4 text-right tabular-nums">{formatMoney(a.total_market_value)}</td>
+              <td className="py-3 md:pr-4"><Progress analysis={a} /></td>
+              <td className="hidden py-3 pr-4 text-muted md:table-cell">{formatDateTime(a.created_at)}</td>
+              <td className="hidden py-3 md:table-cell">
+                <div className="flex justify-end gap-1">
+                  <button type="button" className="btn-secondary" onClick={() => onOpen(a.id, "brief")}>
+                    {a.has_brief ? "View brief" : "Prepare brief"}
+                  </button>
+                  <a className="btn-quiet" href={briefExportUrl(a.id, "pdf")} aria-label={`Download brief PDF for analysis ${a.id}`}>PDF</a>
+                </div>
+              </td>
             </tr>
-          </thead>
-          <tbody>
-            {analyses.map((a) => (
-              <tr key={a.id} className="border-b last:border-0">
-                <td className="py-2 pr-3 text-slate-500">{a.id}</td>
-                <td className="py-2 pr-3 text-slate-500">
-                  {new Date(a.created_at).toLocaleString()}
-                </td>
-                <td className="py-2 pr-3 font-medium">{a.source_name}</td>
-                <td className="py-2 pr-3 text-slate-600">
-                  {a.risk_tolerance} · {a.client_goal}
-                </td>
-                <td className="py-2 pr-3 text-right">{formatMoney(a.total_market_value)}</td>
-                <td className="py-2 pr-3 text-right">{a.flag_count}</td>
-                <td className="py-2 pr-3">
-                  <span
-                    className={`rounded-full border px-2 py-0.5 text-xs font-medium ${
-                      a.has_brief
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                        : "border-slate-200 bg-slate-50 text-slate-500"
-                    }`}
-                  >
-                    {a.has_brief ? "Generated" : "Not generated"}
-                  </span>
-                </td>
-                <td className="py-2">
-                  <div className="flex flex-wrap justify-end gap-1.5">
-                    <button
-                      onClick={() => onOpen(a.id)}
-                      disabled={opening}
-                      className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-100 disabled:opacity-50"
-                    >
-                      Open
-                    </button>
-                    <button
-                      onClick={() => onViewBrief(a.id)}
-                      disabled={opening}
-                      className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-100 disabled:opacity-50"
-                    >
-                      {a.has_brief ? "View Brief" : "Generate Brief"}
-                    </button>
-                    <a
-                      href={briefExportUrl(a.id, "markdown")}
-                      className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-100"
-                    >
-                      Export Markdown
-                    </a>
-                    <a
-                      href={briefExportUrl(a.id, "html")}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-100"
-                    >
-                      Export HTML
-                    </a>
-                    <a
-                      href={briefExportUrl(a.id, "pdf")}
-                      className="rounded-md border border-slate-300 px-2.5 py-1 text-xs font-medium hover:bg-slate-100"
-                    >
-                      Export PDF
-                    </a>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Progress({ analysis: a }: { analysis: SavedAnalysis }) {
+  if (a.flag_count === 0) return <span className="text-muted">No findings</span>;
+  return (
+    <div className="w-24 md:w-32">
+      <span className="tabular-nums">{a.resolved_count} of {a.flag_count}</span>
+      <div aria-hidden="true" className="mt-1 flex h-1.5 gap-0.5">
+        {Array.from({ length: a.flag_count }, (_, i) => (
+          <span key={i} className="flex-1 rounded-full" style={{ background: i < a.resolved_count ? "var(--accent)" : i < a.resolved_count + a.in_progress_count ? "var(--series-2)" : "var(--line)" }} />
+        ))}
       </div>
-    </section>
+      {a.in_progress_count > 0 && <span className="text-xs text-muted">{a.in_progress_count} in progress</span>}
+    </div>
   );
 }

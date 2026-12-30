@@ -1,0 +1,1049 @@
+[
+ {
+  "source_name": "margaret_retiree_tech_heavy.csv",
+  "file_sha256": "738c8777b333b999f1f840e6e630359eae5288b1f18ead9568b7794dc43b8e5e",
+  "engine_version": "0.2.0",
+  "risk_tolerance": "Conservative",
+  "client_goal": "Retirement Income",
+  "summary": {
+   "total_market_value": 850000.0,
+   "total_cost_basis": 636500.0,
+   "total_unrealized_gain_loss": 213500.0,
+   "total_unrealized_gain_loss_pct": 33.54,
+   "holdings_count": 9,
+   "asset_allocation": [
+    {
+     "name": "Equity",
+     "market_value": 527000.0,
+     "weight_pct": 62.0
+    },
+    {
+     "name": "Fixed Income",
+     "market_value": 246500.0,
+     "weight_pct": 29.0
+    },
+    {
+     "name": "Cash",
+     "market_value": 76500.0,
+     "weight_pct": 9.0
+    }
+   ],
+   "sector_allocation": [
+    {
+     "name": "Technology",
+     "market_value": 340000.0,
+     "weight_pct": 40.0
+    },
+    {
+     "name": "Bond",
+     "market_value": 246500.0,
+     "weight_pct": 29.0
+    },
+    {
+     "name": "Diversified",
+     "market_value": 96000.0,
+     "weight_pct": 11.29
+    },
+    {
+     "name": "Cash",
+     "market_value": 76500.0,
+     "weight_pct": 9.0
+    },
+    {
+     "name": "Healthcare",
+     "market_value": 46000.0,
+     "weight_pct": 5.41
+    },
+    {
+     "name": "Consumer Staples",
+     "market_value": 45000.0,
+     "weight_pct": 5.29
+    }
+   ],
+   "account_type_allocation": [
+    {
+     "name": "Taxable",
+     "market_value": 536500.0,
+     "weight_pct": 63.12
+    },
+    {
+     "name": "Traditional IRA",
+     "market_value": 245500.0,
+     "weight_pct": 28.88
+    },
+    {
+     "name": "Roth IRA",
+     "market_value": 68000.0,
+     "weight_pct": 8.0
+    }
+   ],
+   "top_holdings": [
+    {
+     "ticker": "AAPL",
+     "security_name": "Apple Inc",
+     "asset_class": "Equity",
+     "market_value": 187000.0,
+     "weight_pct": 22.0,
+     "unrealized_gain_loss": 146000.0
+    },
+    {
+     "ticker": "BND",
+     "security_name": "Vanguard Total Bond Market ETF",
+     "asset_class": "Fixed Income",
+     "market_value": 132000.0,
+     "weight_pct": 15.53,
+     "unrealized_gain_loss": -9500.0
+    },
+    {
+     "ticker": "TIP",
+     "security_name": "iShares TIPS Bond ETF",
+     "asset_class": "Fixed Income",
+     "market_value": 114500.0,
+     "weight_pct": 13.47,
+     "unrealized_gain_loss": 1500.0
+    },
+    {
+     "ticker": "SCHD",
+     "security_name": "Schwab US Dividend Equity ETF",
+     "asset_class": "Equity",
+     "market_value": 96000.0,
+     "weight_pct": 11.29,
+     "unrealized_gain_loss": 15000.0
+    },
+    {
+     "ticker": "MSFT",
+     "security_name": "Microsoft Corp",
+     "asset_class": "Equity",
+     "market_value": 85000.0,
+     "weight_pct": 10.0,
+     "unrealized_gain_loss": 33000.0
+    }
+   ],
+   "holdings": [
+    {
+     "ticker": "AAPL",
+     "security_name": "Apple Inc",
+     "asset_class": "Equity",
+     "sector": "Technology",
+     "account_type": "Taxable",
+     "market_value": 187000.0,
+     "weight_pct": 22.0,
+     "cost_basis": 41000.0,
+     "unrealized_gain_loss": 146000.0
+    },
+    {
+     "ticker": "MSFT",
+     "security_name": "Microsoft Corp",
+     "asset_class": "Equity",
+     "sector": "Technology",
+     "account_type": "Traditional IRA",
+     "market_value": 85000.0,
+     "weight_pct": 10.0,
+     "cost_basis": 52000.0,
+     "unrealized_gain_loss": 33000.0
+    },
+    {
+     "ticker": "XLK",
+     "security_name": "Technology Select Sector SPDR ETF",
+     "asset_class": "Equity",
+     "sector": "Technology",
+     "account_type": "Roth IRA",
+     "market_value": 68000.0,
+     "weight_pct": 8.0,
+     "cost_basis": 49000.0,
+     "unrealized_gain_loss": 19000.0
+    },
+    {
+     "ticker": "SCHD",
+     "security_name": "Schwab US Dividend Equity ETF",
+     "asset_class": "Equity",
+     "sector": "Diversified",
+     "account_type": "Taxable",
+     "market_value": 96000.0,
+     "weight_pct": 11.29,
+     "cost_basis": 81000.0,
+     "unrealized_gain_loss": 15000.0
+    },
+    {
+     "ticker": "JNJ",
+     "security_name": "Johnson & Johnson",
+     "asset_class": "Equity",
+     "sector": "Healthcare",
+     "account_type": "Traditional IRA",
+     "market_value": 46000.0,
+     "weight_pct": 5.41,
+     "cost_basis": 49500.0,
+     "unrealized_gain_loss": -3500.0
+    },
+    {
+     "ticker": "PG",
+     "security_name": "Procter & Gamble Co",
+     "asset_class": "Equity",
+     "sector": "Consumer Staples",
+     "account_type": "Taxable",
+     "market_value": 45000.0,
+     "weight_pct": 5.29,
+     "cost_basis": 33000.0,
+     "unrealized_gain_loss": 12000.0
+    },
+    {
+     "ticker": "BND",
+     "security_name": "Vanguard Total Bond Market ETF",
+     "asset_class": "Fixed Income",
+     "sector": "Bond",
+     "account_type": "Taxable",
+     "market_value": 132000.0,
+     "weight_pct": 15.53,
+     "cost_basis": 141500.0,
+     "unrealized_gain_loss": -9500.0
+    },
+    {
+     "ticker": "TIP",
+     "security_name": "iShares TIPS Bond ETF",
+     "asset_class": "Fixed Income",
+     "sector": "Bond",
+     "account_type": "Traditional IRA",
+     "market_value": 114500.0,
+     "weight_pct": 13.47,
+     "cost_basis": 113000.0,
+     "unrealized_gain_loss": 1500.0
+    },
+    {
+     "ticker": "VMFXX",
+     "security_name": "Vanguard Federal Money Market Fund",
+     "asset_class": "Cash",
+     "sector": "Cash",
+     "account_type": "Taxable",
+     "market_value": 76500.0,
+     "weight_pct": 9.0,
+     "cost_basis": 76500.0,
+     "unrealized_gain_loss": 0.0
+    }
+   ],
+   "rule_checks": [
+    {
+     "rule_id": "concentration_single_holding",
+     "name": "Largest single holding",
+     "status": "exceeded",
+     "subject": "AAPL",
+     "measured_pct": 22.0,
+     "threshold_pct": 20.0
+    },
+    {
+     "rule_id": "concentration_sector",
+     "name": "Largest sector",
+     "status": "exceeded",
+     "subject": "Technology",
+     "measured_pct": 40.0,
+     "threshold_pct": 35.0
+    },
+    {
+     "rule_id": "cash_drag",
+     "name": "Cash allocation",
+     "status": "within",
+     "subject": "Cash",
+     "measured_pct": 9.0,
+     "threshold_pct": 10.0
+    },
+    {
+     "rule_id": "risk_tolerance_mismatch",
+     "name": "Equity for a Conservative profile",
+     "status": "exceeded",
+     "subject": "Equity",
+     "measured_pct": 62.0,
+     "threshold_pct": 60.0
+    },
+    {
+     "rule_id": "tax_review_taxable_loss",
+     "name": "Unrealized losses in taxable accounts",
+     "status": "noted",
+     "subject": null,
+     "count": 1,
+     "amount": -9500.0
+    }
+   ]
+  },
+  "flags": [
+   {
+    "rule_id": "concentration_single_holding",
+    "severity": "high",
+    "title": "Concentration review: AAPL",
+    "message": "Apple Inc (AAPL) represents 22.0% of the portfolio, above the 20.0% single-holding review threshold. This may indicate concentration risk; consider reviewing position sizing with the client.",
+    "threshold": "single holding > 20.0% of portfolio",
+    "evidence": {
+     "ticker": "AAPL",
+     "security_name": "Apple Inc",
+     "market_value": 187000.0,
+     "portfolio_total": 850000.0,
+     "weight_pct": 22.0
+    }
+   },
+   {
+    "rule_id": "risk_tolerance_mismatch",
+    "severity": "high",
+    "title": "Risk tolerance alignment review",
+    "message": "The client's stated risk tolerance is Conservative, but equities represent 62.0% of the portfolio, above the 60.0% review threshold for conservative profiles. This may indicate a mismatch between the portfolio and the client's risk profile; consider discussing whether the allocation profile remains aligned with the client's stated risk tolerance.",
+    "threshold": "risk_tolerance == Conservative and equity > 60.0% of portfolio",
+    "evidence": {
+     "risk_tolerance": "Conservative",
+     "equity_market_value": 527000.0,
+     "portfolio_total": 850000.0,
+     "equity_weight_pct": 62.0
+    }
+   },
+   {
+    "rule_id": "concentration_sector",
+    "severity": "medium",
+    "title": "Sector concentration review: Technology",
+    "message": "The Technology sector represents 40.0% of the portfolio, above the 35.0% sector review threshold. This may indicate sector concentration; consider evaluating diversification across sectors.",
+    "threshold": "sector > 35.0% of portfolio",
+    "evidence": {
+     "sector": "Technology",
+     "market_value": 340000.0,
+     "portfolio_total": 850000.0,
+     "weight_pct": 40.0,
+     "tickers": [
+      "AAPL",
+      "MSFT",
+      "XLK"
+     ]
+    }
+   },
+   {
+    "rule_id": "tax_review_taxable_loss",
+    "severity": "info",
+    "title": "Tax-related review consideration: BND",
+    "message": "Vanguard Total Bond Market ETF (BND) in a Taxable account shows an unrealized loss of $9,500.00. This may indicate a tax-related review consideration; consider evaluating it with the client and a qualified tax professional. This is a data observation, not tax, legal, or investment advice.",
+    "threshold": "account is taxable and market_value < cost_basis",
+    "evidence": {
+     "ticker": "BND",
+     "security_name": "Vanguard Total Bond Market ETF",
+     "account_type": "Taxable",
+     "is_retirement_account": false,
+     "market_value": 132000.0,
+     "cost_basis": 141500.0,
+     "unrealized_gain_loss": -9500.0
+    }
+   }
+  ],
+  "warnings": [],
+  "brief": {
+   "analysis_id": 1,
+   "source_name": "margaret_retiree_tech_heavy.csv",
+   "generator": "deterministic-v1",
+   "generator_metadata": {
+    "requested_generator": "deterministic-v1",
+    "provider": null,
+    "model": null,
+    "prompt_version": null,
+    "validation_status": "not_attempted",
+    "fallback_reason": null
+   },
+   "engine_version": "0.2.0",
+   "generated_at": "2026-12-29T19:29:29.814445+00:00",
+   "sections": {
+    "executive_summary": [
+     "This brief was prepared for advisor review of portfolio file 'margaret_retiree_tech_heavy.csv' (analysis #1, engine v0.2.0). Total portfolio value is $850,000.00 across 9 holdings, with an unrealized gain of $213,500.00.",
+     "The client's stated risk tolerance is Conservative and the stated goal is Retirement Income.",
+     "Deterministic review rules identified 4 review items (2 high, 1 medium, 1 informational). Each item maps to a rule ID and evidence in the Evidence Table."
+    ],
+    "portfolio_snapshot": {
+     "total_market_value": 850000.0,
+     "total_cost_basis": 636500.0,
+     "total_unrealized_gain_loss": 213500.0,
+     "holdings_count": 9,
+     "risk_tolerance": "Conservative",
+     "client_goal": "Retirement Income",
+     "asset_allocation": [
+      {
+       "name": "Equity",
+       "market_value": 527000.0,
+       "weight_pct": 62.0
+      },
+      {
+       "name": "Fixed Income",
+       "market_value": 246500.0,
+       "weight_pct": 29.0
+      },
+      {
+       "name": "Cash",
+       "market_value": 76500.0,
+       "weight_pct": 9.0
+      }
+     ],
+     "sector_allocation": [
+      {
+       "name": "Technology",
+       "market_value": 340000.0,
+       "weight_pct": 40.0
+      },
+      {
+       "name": "Bond",
+       "market_value": 246500.0,
+       "weight_pct": 29.0
+      },
+      {
+       "name": "Diversified",
+       "market_value": 96000.0,
+       "weight_pct": 11.29
+      },
+      {
+       "name": "Cash",
+       "market_value": 76500.0,
+       "weight_pct": 9.0
+      },
+      {
+       "name": "Healthcare",
+       "market_value": 46000.0,
+       "weight_pct": 5.41
+      },
+      {
+       "name": "Consumer Staples",
+       "market_value": 45000.0,
+       "weight_pct": 5.29
+      }
+     ],
+     "top_holdings": [
+      {
+       "ticker": "AAPL",
+       "security_name": "Apple Inc",
+       "asset_class": "Equity",
+       "market_value": 187000.0,
+       "weight_pct": 22.0,
+       "unrealized_gain_loss": 146000.0
+      },
+      {
+       "ticker": "BND",
+       "security_name": "Vanguard Total Bond Market ETF",
+       "asset_class": "Fixed Income",
+       "market_value": 132000.0,
+       "weight_pct": 15.53,
+       "unrealized_gain_loss": -9500.0
+      },
+      {
+       "ticker": "TIP",
+       "security_name": "iShares TIPS Bond ETF",
+       "asset_class": "Fixed Income",
+       "market_value": 114500.0,
+       "weight_pct": 13.47,
+       "unrealized_gain_loss": 1500.0
+      },
+      {
+       "ticker": "SCHD",
+       "security_name": "Schwab US Dividend Equity ETF",
+       "asset_class": "Equity",
+       "market_value": 96000.0,
+       "weight_pct": 11.29,
+       "unrealized_gain_loss": 15000.0
+      },
+      {
+       "ticker": "MSFT",
+       "security_name": "Microsoft Corp",
+       "asset_class": "Equity",
+       "market_value": 85000.0,
+       "weight_pct": 10.0,
+       "unrealized_gain_loss": 33000.0
+      }
+     ]
+    },
+    "key_review_items": [
+     {
+      "rule_id": "concentration_single_holding",
+      "severity": "high",
+      "title": "Concentration review: AAPL",
+      "message": "Apple Inc (AAPL) represents 22.0% of the portfolio, above the 20.0% single-holding review threshold. This may indicate concentration risk; consider reviewing position sizing with the client."
+     },
+     {
+      "rule_id": "risk_tolerance_mismatch",
+      "severity": "high",
+      "title": "Risk tolerance alignment review",
+      "message": "The client's stated risk tolerance is Conservative, but equities represent 62.0% of the portfolio, above the 60.0% review threshold for conservative profiles. This may indicate a mismatch between the portfolio and the client's risk profile; consider discussing whether the allocation profile remains aligned with the client's stated risk tolerance."
+     },
+     {
+      "rule_id": "concentration_sector",
+      "severity": "medium",
+      "title": "Sector concentration review: Technology",
+      "message": "The Technology sector represents 40.0% of the portfolio, above the 35.0% sector review threshold. This may indicate sector concentration; consider evaluating diversification across sectors."
+     },
+     {
+      "rule_id": "tax_review_taxable_loss",
+      "severity": "info",
+      "title": "Tax-related review consideration: BND",
+      "message": "Vanguard Total Bond Market ETF (BND) in a Taxable account shows an unrealized loss of $9,500.00. This may indicate a tax-related review consideration; consider evaluating it with the client and a qualified tax professional. This is a data observation, not tax, legal, or investment advice."
+     }
+    ],
+    "advisor_talking_points": [
+     "Review position sizing for Apple Inc (AAPL), which represents 22.0% of portfolio value against the 20% review threshold.",
+     "Review whether the 62.0% equity allocation remains consistent with the client's stated Conservative risk tolerance.",
+     "Evaluate diversification across sectors: Technology represents 40.0% of portfolio value against the 35% review threshold.",
+     "Consider a tax-related review of Vanguard Total Bond Market ETF (BND) in the Taxable account, which shows an unrealized loss of $9,500.00."
+    ],
+    "client_discussion_questions": [
+     "How comfortable are you with the portion of the portfolio held in a single position?",
+     "Has anything changed in your circumstances that we should reflect in your risk profile?",
+     "How do you feel about the portfolio's current level of exposure to a single sector?",
+     "Would you like to include your tax professional in a review of the taxable account positions?",
+     "Have your goals or time horizon changed since our last review?"
+    ],
+    "follow_up_items": [
+     "Schedule a position-sizing review for each concentrated holding.",
+     "Revisit and re-document the client's risk tolerance questionnaire.",
+     "Prepare a sector diversification comparison for the next meeting.",
+     "Encourage review with a qualified tax professional before any tax-related decisions are considered.",
+     "Document today's discussion and any decisions in the client file."
+    ],
+    "evidence_table": [
+     {
+      "rule_id": "concentration_single_holding",
+      "severity": "high",
+      "threshold": "single holding > 20.0% of portfolio",
+      "evidence": {
+       "ticker": "AAPL",
+       "security_name": "Apple Inc",
+       "market_value": 187000.0,
+       "portfolio_total": 850000.0,
+       "weight_pct": 22.0
+      }
+     },
+     {
+      "rule_id": "risk_tolerance_mismatch",
+      "severity": "high",
+      "threshold": "risk_tolerance == Conservative and equity > 60.0% of portfolio",
+      "evidence": {
+       "risk_tolerance": "Conservative",
+       "equity_market_value": 527000.0,
+       "portfolio_total": 850000.0,
+       "equity_weight_pct": 62.0
+      }
+     },
+     {
+      "rule_id": "concentration_sector",
+      "severity": "medium",
+      "threshold": "sector > 35.0% of portfolio",
+      "evidence": {
+       "sector": "Technology",
+       "market_value": 340000.0,
+       "portfolio_total": 850000.0,
+       "weight_pct": 40.0,
+       "tickers": [
+        "AAPL",
+        "MSFT",
+        "XLK"
+       ]
+      }
+     },
+     {
+      "rule_id": "tax_review_taxable_loss",
+      "severity": "info",
+      "threshold": "account is taxable and market_value < cost_basis",
+      "evidence": {
+       "ticker": "BND",
+       "security_name": "Vanguard Total Bond Market ETF",
+       "account_type": "Taxable",
+       "is_retirement_account": false,
+       "market_value": 132000.0,
+       "cost_basis": 141500.0,
+       "unrealized_gain_loss": -9500.0
+      }
+     }
+    ],
+    "data_assumptions": [
+     "Synthetic sample data only; no real client data, brokerage connections, or market data feeds.",
+     "All figures come solely from the uploaded file (SHA-256 738c8777b333b999f1f840e6e630359eae5288b1f18ead9568b7794dc43b8e5e).",
+     "Analysis was computed on December 29, 2026 at 19:29 UTC with engine v0.2.0.",
+     "Percentages are computed against total portfolio market value as reported in the file.",
+     "Review thresholds: single holding > 20%, sector > 35%, cash > 10%, Conservative profile equity > 60%, unrealized loss in a taxable account.",
+     "Tax review considerations are limited to taxable accounts; retirement accounts are excluded by a compliance guardrail."
+    ],
+    "compliance_disclaimer": "Prepared for advisor review using synthetic data and deterministic rules only. Every review item in this brief maps to a rule ID and evidence from the uploaded file. This document is advisor-support material and is not tax, legal, or investment advice."
+   }
+  }
+ },
+ {
+  "source_name": "two_answers.csv",
+  "file_sha256": "a066ba32c4e0cbe690ec8146d578c853da35782330975aa8b15d65ae79f3376b",
+  "engine_version": "0.2.0",
+  "risk_tolerance": "Moderate",
+  "client_goal": "Growth",
+  "summary": {
+   "total_market_value": 250000.0,
+   "total_cost_basis": 219500.0,
+   "total_unrealized_gain_loss": 30500.0,
+   "total_unrealized_gain_loss_pct": 13.9,
+   "holdings_count": 9,
+   "asset_allocation": [
+    {
+     "name": "Equity",
+     "market_value": 137500.0,
+     "weight_pct": 55.0
+    },
+    {
+     "name": "Fixed Income",
+     "market_value": 55000.0,
+     "weight_pct": 22.0
+    },
+    {
+     "name": "Etf",
+     "market_value": 37500.0,
+     "weight_pct": 15.0
+    },
+    {
+     "name": "Cash",
+     "market_value": 20000.0,
+     "weight_pct": 8.0
+    }
+   ],
+   "sector_allocation": [
+    {
+     "name": "Diversified",
+     "market_value": 37500.0,
+     "weight_pct": 15.0
+    },
+    {
+     "name": "Technology",
+     "market_value": 35000.0,
+     "weight_pct": 14.0
+    },
+    {
+     "name": "Financial Services",
+     "market_value": 32500.0,
+     "weight_pct": 13.0
+    },
+    {
+     "name": "Healthcare",
+     "market_value": 30000.0,
+     "weight_pct": 12.0
+    },
+    {
+     "name": "Bond",
+     "market_value": 30000.0,
+     "weight_pct": 12.0
+    },
+    {
+     "name": "Energy",
+     "market_value": 25000.0,
+     "weight_pct": 10.0
+    },
+    {
+     "name": "Corporate Bond",
+     "market_value": 25000.0,
+     "weight_pct": 10.0
+    },
+    {
+     "name": "Cash",
+     "market_value": 20000.0,
+     "weight_pct": 8.0
+    },
+    {
+     "name": "Diversified International",
+     "market_value": 15000.0,
+     "weight_pct": 6.0
+    }
+   ],
+   "account_type_allocation": [
+    {
+     "name": "Taxable",
+     "market_value": 145000.0,
+     "weight_pct": 58.0
+    },
+    {
+     "name": "Traditional IRA",
+     "market_value": 105000.0,
+     "weight_pct": 42.0
+    }
+   ],
+   "top_holdings": [
+    {
+     "ticker": "VTI",
+     "security_name": "Vanguard Total Stock Market ETF",
+     "asset_class": "Etf",
+     "market_value": 37500.0,
+     "weight_pct": 15.0,
+     "unrealized_gain_loss": 7500.0
+    },
+    {
+     "ticker": "MSFT",
+     "security_name": "Microsoft Corp",
+     "asset_class": "Equity",
+     "market_value": 35000.0,
+     "weight_pct": 14.0,
+     "unrealized_gain_loss": 15000.0
+    },
+    {
+     "ticker": "JPM",
+     "security_name": "JPMorgan Chase & Co",
+     "asset_class": "Equity",
+     "market_value": 32500.0,
+     "weight_pct": 13.0,
+     "unrealized_gain_loss": 8500.0
+    },
+    {
+     "ticker": "JNJ",
+     "security_name": "Johnson & Johnson",
+     "asset_class": "Equity",
+     "market_value": 30000.0,
+     "weight_pct": 12.0,
+     "unrealized_gain_loss": 4000.0
+    },
+    {
+     "ticker": "BND",
+     "security_name": "Vanguard Total Bond Market ETF",
+     "asset_class": "Fixed Income",
+     "market_value": 30000.0,
+     "weight_pct": 12.0,
+     "unrealized_gain_loss": -500.0
+    }
+   ],
+   "holdings": [
+    {
+     "ticker": "VTI",
+     "security_name": "Vanguard Total Stock Market ETF",
+     "asset_class": "Etf",
+     "sector": "Diversified",
+     "account_type": "Taxable",
+     "market_value": 37500.0,
+     "weight_pct": 15.0,
+     "cost_basis": 30000.0,
+     "unrealized_gain_loss": 7500.0
+    },
+    {
+     "ticker": "JNJ",
+     "security_name": "Johnson & Johnson",
+     "asset_class": "Equity",
+     "sector": "Healthcare",
+     "account_type": "Taxable",
+     "market_value": 30000.0,
+     "weight_pct": 12.0,
+     "cost_basis": 26000.0,
+     "unrealized_gain_loss": 4000.0
+    },
+    {
+     "ticker": "JPM",
+     "security_name": "JPMorgan Chase & Co",
+     "asset_class": "Equity",
+     "sector": "Financial Services",
+     "account_type": "Taxable",
+     "market_value": 32500.0,
+     "weight_pct": 13.0,
+     "cost_basis": 24000.0,
+     "unrealized_gain_loss": 8500.0
+    },
+    {
+     "ticker": "XOM",
+     "security_name": "Exxon Mobil Corp",
+     "asset_class": "Equity",
+     "sector": "Energy",
+     "account_type": "Taxable",
+     "market_value": 25000.0,
+     "weight_pct": 10.0,
+     "cost_basis": 27500.0,
+     "unrealized_gain_loss": -2500.0
+    },
+    {
+     "ticker": "MSFT",
+     "security_name": "Microsoft Corp",
+     "asset_class": "Equity",
+     "sector": "Technology",
+     "account_type": "Traditional IRA",
+     "market_value": 35000.0,
+     "weight_pct": 14.0,
+     "cost_basis": 20000.0,
+     "unrealized_gain_loss": 15000.0
+    },
+    {
+     "ticker": "VXUS",
+     "security_name": "Vanguard Total International Stock ETF",
+     "asset_class": "Equity",
+     "sector": "Diversified International",
+     "account_type": "Traditional IRA",
+     "market_value": 15000.0,
+     "weight_pct": 6.0,
+     "cost_basis": 16000.0,
+     "unrealized_gain_loss": -1000.0
+    },
+    {
+     "ticker": "BND",
+     "security_name": "Vanguard Total Bond Market ETF",
+     "asset_class": "Fixed Income",
+     "sector": "Bond",
+     "account_type": "Traditional IRA",
+     "market_value": 30000.0,
+     "weight_pct": 12.0,
+     "cost_basis": 30500.0,
+     "unrealized_gain_loss": -500.0
+    },
+    {
+     "ticker": "VCIT",
+     "security_name": "Vanguard Interm-Term Corp Bond ETF",
+     "asset_class": "Fixed Income",
+     "sector": "Corporate Bond",
+     "account_type": "Traditional IRA",
+     "market_value": 25000.0,
+     "weight_pct": 10.0,
+     "cost_basis": 25500.0,
+     "unrealized_gain_loss": -500.0
+    },
+    {
+     "ticker": "SPAXX",
+     "security_name": "Fidelity Government Money Market Fund",
+     "asset_class": "Cash",
+     "sector": "Cash",
+     "account_type": "Taxable",
+     "market_value": 20000.0,
+     "weight_pct": 8.0,
+     "cost_basis": 20000.0,
+     "unrealized_gain_loss": 0.0
+    }
+   ],
+   "rule_checks": [
+    {
+     "rule_id": "concentration_single_holding",
+     "name": "Largest single holding",
+     "status": "within",
+     "subject": "VTI",
+     "measured_pct": 15.0,
+     "threshold_pct": 20.0
+    },
+    {
+     "rule_id": "concentration_sector",
+     "name": "Largest sector",
+     "status": "within",
+     "subject": "Diversified",
+     "measured_pct": 15.0,
+     "threshold_pct": 35.0
+    },
+    {
+     "rule_id": "cash_drag",
+     "name": "Cash allocation",
+     "status": "within",
+     "subject": "Cash",
+     "measured_pct": 8.0,
+     "threshold_pct": 10.0
+    },
+    {
+     "rule_id": "risk_tolerance_mismatch",
+     "name": "Equity for a Conservative profile",
+     "status": "not_applicable",
+     "subject": "Equity",
+     "measured_pct": 55.0,
+     "threshold_pct": 60.0
+    },
+    {
+     "rule_id": "tax_review_taxable_loss",
+     "name": "Unrealized losses in taxable accounts",
+     "status": "noted",
+     "subject": null,
+     "count": 1,
+     "amount": -2500.0
+    }
+   ]
+  },
+  "flags": [
+   {
+    "rule_id": "tax_review_taxable_loss",
+    "severity": "info",
+    "title": "Tax-related review consideration: XOM",
+    "message": "Exxon Mobil Corp (XOM) in a Taxable account shows an unrealized loss of $2,500.00. This may indicate a tax-related review consideration; consider evaluating it with the client and a qualified tax professional. This is a data observation, not tax, legal, or investment advice.",
+    "threshold": "account is taxable and market_value < cost_basis",
+    "evidence": {
+     "ticker": "XOM",
+     "security_name": "Exxon Mobil Corp",
+     "account_type": "Taxable",
+     "is_retirement_account": false,
+     "market_value": 25000.0,
+     "cost_basis": 27500.0,
+     "unrealized_gain_loss": -2500.0
+    }
+   }
+  ],
+  "warnings": [
+   "Multiple risk_tolerance values found; using the first row's value for portfolio-level rules.",
+   "Multiple client_goal values found; using the first row's value."
+  ],
+  "brief": {
+   "analysis_id": 2,
+   "source_name": "two_answers.csv",
+   "generator": "deterministic-v1",
+   "generator_metadata": {
+    "requested_generator": "deterministic-v1",
+    "provider": null,
+    "model": null,
+    "prompt_version": null,
+    "validation_status": "not_attempted",
+    "fallback_reason": null
+   },
+   "engine_version": "0.2.0",
+   "generated_at": "2026-12-29T19:29:29.845797+00:00",
+   "sections": {
+    "executive_summary": [
+     "This brief was prepared for advisor review of portfolio file 'two_answers.csv' (analysis #2, engine v0.2.0). Total portfolio value is $250,000.00 across 9 holdings, with an unrealized gain of $30,500.00.",
+     "The client's stated risk tolerance is Moderate and the stated goal is Growth.",
+     "Deterministic review rules identified 1 review item (1 informational). Each item maps to a rule ID and evidence in the Evidence Table."
+    ],
+    "portfolio_snapshot": {
+     "total_market_value": 250000.0,
+     "total_cost_basis": 219500.0,
+     "total_unrealized_gain_loss": 30500.0,
+     "holdings_count": 9,
+     "risk_tolerance": "Moderate",
+     "client_goal": "Growth",
+     "asset_allocation": [
+      {
+       "name": "Equity",
+       "market_value": 137500.0,
+       "weight_pct": 55.0
+      },
+      {
+       "name": "Fixed Income",
+       "market_value": 55000.0,
+       "weight_pct": 22.0
+      },
+      {
+       "name": "Etf",
+       "market_value": 37500.0,
+       "weight_pct": 15.0
+      },
+      {
+       "name": "Cash",
+       "market_value": 20000.0,
+       "weight_pct": 8.0
+      }
+     ],
+     "sector_allocation": [
+      {
+       "name": "Diversified",
+       "market_value": 37500.0,
+       "weight_pct": 15.0
+      },
+      {
+       "name": "Technology",
+       "market_value": 35000.0,
+       "weight_pct": 14.0
+      },
+      {
+       "name": "Financial Services",
+       "market_value": 32500.0,
+       "weight_pct": 13.0
+      },
+      {
+       "name": "Healthcare",
+       "market_value": 30000.0,
+       "weight_pct": 12.0
+      },
+      {
+       "name": "Bond",
+       "market_value": 30000.0,
+       "weight_pct": 12.0
+      },
+      {
+       "name": "Energy",
+       "market_value": 25000.0,
+       "weight_pct": 10.0
+      },
+      {
+       "name": "Corporate Bond",
+       "market_value": 25000.0,
+       "weight_pct": 10.0
+      },
+      {
+       "name": "Cash",
+       "market_value": 20000.0,
+       "weight_pct": 8.0
+      },
+      {
+       "name": "Diversified International",
+       "market_value": 15000.0,
+       "weight_pct": 6.0
+      }
+     ],
+     "top_holdings": [
+      {
+       "ticker": "VTI",
+       "security_name": "Vanguard Total Stock Market ETF",
+       "asset_class": "Etf",
+       "market_value": 37500.0,
+       "weight_pct": 15.0,
+       "unrealized_gain_loss": 7500.0
+      },
+      {
+       "ticker": "MSFT",
+       "security_name": "Microsoft Corp",
+       "asset_class": "Equity",
+       "market_value": 35000.0,
+       "weight_pct": 14.0,
+       "unrealized_gain_loss": 15000.0
+      },
+      {
+       "ticker": "JPM",
+       "security_name": "JPMorgan Chase & Co",
+       "asset_class": "Equity",
+       "market_value": 32500.0,
+       "weight_pct": 13.0,
+       "unrealized_gain_loss": 8500.0
+      },
+      {
+       "ticker": "JNJ",
+       "security_name": "Johnson & Johnson",
+       "asset_class": "Equity",
+       "market_value": 30000.0,
+       "weight_pct": 12.0,
+       "unrealized_gain_loss": 4000.0
+      },
+      {
+       "ticker": "BND",
+       "security_name": "Vanguard Total Bond Market ETF",
+       "asset_class": "Fixed Income",
+       "market_value": 30000.0,
+       "weight_pct": 12.0,
+       "unrealized_gain_loss": -500.0
+      }
+     ]
+    },
+    "key_review_items": [
+     {
+      "rule_id": "tax_review_taxable_loss",
+      "severity": "info",
+      "title": "Tax-related review consideration: XOM",
+      "message": "Exxon Mobil Corp (XOM) in a Taxable account shows an unrealized loss of $2,500.00. This may indicate a tax-related review consideration; consider evaluating it with the client and a qualified tax professional. This is a data observation, not tax, legal, or investment advice."
+     }
+    ],
+    "advisor_talking_points": [
+     "Consider a tax-related review of Exxon Mobil Corp (XOM) in the Taxable account, which shows an unrealized loss of $2,500.00."
+    ],
+    "client_discussion_questions": [
+     "Would you like to include your tax professional in a review of the taxable account positions?",
+     "Have your goals or time horizon changed since our last review?"
+    ],
+    "follow_up_items": [
+     "Encourage review with a qualified tax professional before any tax-related decisions are considered.",
+     "Document today's discussion and any decisions in the client file."
+    ],
+    "evidence_table": [
+     {
+      "rule_id": "tax_review_taxable_loss",
+      "severity": "info",
+      "threshold": "account is taxable and market_value < cost_basis",
+      "evidence": {
+       "ticker": "XOM",
+       "security_name": "Exxon Mobil Corp",
+       "account_type": "Taxable",
+       "is_retirement_account": false,
+       "market_value": 25000.0,
+       "cost_basis": 27500.0,
+       "unrealized_gain_loss": -2500.0
+      }
+     }
+    ],
+    "data_assumptions": [
+     "Synthetic sample data only; no real client data, brokerage connections, or market data feeds.",
+     "All figures come solely from the uploaded file (SHA-256 a066ba32c4e0cbe690ec8146d578c853da35782330975aa8b15d65ae79f3376b).",
+     "Analysis was computed on December 29, 2026 at 19:29 UTC with engine v0.2.0.",
+     "Percentages are computed against total portfolio market value as reported in the file.",
+     "Review thresholds: single holding > 20%, sector > 35%, cash > 10%, Conservative profile equity > 60%, unrealized loss in a taxable account.",
+     "Tax review considerations are limited to taxable accounts; retirement accounts are excluded by a compliance guardrail."
+    ],
+    "compliance_disclaimer": "Prepared for advisor review using synthetic data and deterministic rules only. Every review item in this brief maps to a rule ID and evidence from the uploaded file. This document is advisor-support material and is not tax, legal, or investment advice."
+   }
+  }
+ }
+]

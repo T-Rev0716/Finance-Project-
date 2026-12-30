@@ -1,4 +1,6 @@
 """Shared helpers for the browser acceptance harness (protection enabled)."""
+import re
+
 from playwright.sync_api import expect
 
 APP_ORIGIN = 'http://127.0.0.1:3100'
@@ -34,3 +36,9 @@ def sign_in(page, password, next_path='/workspace'):
     page.get_by_label('Demo password', exact=True).fill(password)
     page.get_by_role('button', name='Sign in', exact=True).click()
     expect(page).to_have_url(f'{APP_ORIGIN}{next_path}')
+
+
+def start_sample(page, title):
+    """Analyze a sample. The card of one that was analyzed before offers to reopen that analysis first."""
+    page.get_by_role('region', name='Start a review').get_by_role(
+        'button', name=re.compile(rf'^(Start again: )?{re.escape(title)}')).click()

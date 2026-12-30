@@ -10,11 +10,14 @@ mapping and disclaimers cannot be altered by the model.
 
 Validation compares the model output back against the packet:
 - strict schema (exactly the five allowed keys, non-empty bounded strings),
-- review items map 1:1, in order, to the stored flag rule_ids,
-- an extended banned-phrase scan (advisor-support language only),
+- review items map 1:1, in order, to the flag rule_ids in the packet,
+- an extended banned-phrase scan (advisor-support language only; names from the file excepted),
 - a fact-token guard: every dollar amount, percentage, ticker-like token,
   and snake_case identifier in the narrative must already appear in the
   packet, so hallucinated values trigger fallback.
+
+An open question about the client's risk answer is not drafted by the model: its wording names the
+household's answer, and household data is never sent. The deterministic sentences are used instead.
 
 Any failure raises LLMBriefError; the caller falls back to deterministic-v1.
 """
@@ -22,10 +25,11 @@ Any failure raises LLMBriefError; the caller falls back to deterministic-v1.
 import json
 import re
 
-from . import compliance
-from .brief import _deterministic_brief
+from . import compliance, risk
+from .brief import _DISCUSSION_QUESTIONS, _FOLLOW_UPS, _deterministic_brief, _talking_point
+from .review_settings import used_by
 
-PROMPT_VERSION = "brief-prompt-v2"
+PROMPT_VERSION = "brief-prompt-v4"
 
 NARRATIVE_KEYS = [
     "executive_summary",
@@ -56,10 +60,14 @@ Hard rules:
 - Never suggest buying, selling, holding, trading, rebalancing, tax-loss harvesting,
   or performance expectations. Never use: buy, sell, hold, guaranteed, risk-free,
   best investment, will outperform, should invest, tax-loss harvesting, harvest losses,
-  execute trades, rebalance now, make changes to taxable positions.
+  execute trades, rebalance now, make changes to taxable positions. The only exception is a
+  security name, client goal, or file name that contains such a word: copy it exactly as it
+  appears in the packet.
 - Every dollar amount, percentage, and ticker you write must appear in the packet.
   Copy numeric values exactly as they appear (rounding to fewer decimal places is
   acceptable); never compute, convert, estimate, or introduce new figures.
+- If risk_tolerance is "To be confirmed", say that it is still to be confirmed. Never guess it
+  or infer it from the holdings.
 - Produce exactly one key review item per flag in the packet, in the same order, each
   carrying that flag's exact rule_id.
 - Do not refer to yourself, AI, language models, prompts, or the drafting process.
@@ -115,7 +123,7 @@ def build_input_packet(analysis: dict) -> dict:
                 "threshold": f["threshold"],
                 "evidence": f["evidence"],
             }
-            for f in analysis["flags"]
+            for f in analysis["flags"] if f["rule_id"] != risk.CONFLICT
         ],
     }
 
@@ -210,8 +218,11 @@ def _string_list_errors(key: str, value) -> list[str]:
     return errors
 
 
-def validate_llm_payload(payload, packet: dict) -> list[str]:
-    """Return every problem found; an empty list means the payload is accepted."""
+def validate_llm_payload(payload, packet: dict, names: compliance.Names | None = None) -> list[str]:
+    """Return every problem found; an empty list means the payload is accepted.
+
+    names: what the model may quote even when a name contains a banned word.
+    """
     if not isinstance(payload, dict):
         return ["response is not a JSON object"]
 
@@ -267,7 +278,7 @@ def validate_llm_payload(payload, packet: dict) -> list[str]:
         *payload["follow_up_items"],
     ]
     for text in narrative_strings:
-        violations = compliance.find_llm_violations(text)
+        violations = compliance.find_llm_violations(text, names)
         if violations:
             errors.append(f"banned phrase(s) {violations} in {text!r}")
     errors.extend(find_fact_errors(narrative_strings, packet))
@@ -299,18 +310,22 @@ def generate_llm_sections(analysis: dict, provider) -> dict:
     except (json.JSONDecodeError, TypeError) as exc:
         raise LLMBriefError(f"invalid JSON from model: {exc}") from exc
 
-    errors = validate_llm_payload(payload, packet)
+    errors = validate_llm_payload(payload, packet, compliance.names_for_written_text(analysis, goal=True))
     if errors:
         raise LLMBriefError("validation failed: " + "; ".join(errors[:5]))
 
+    own = [flag for flag in analysis["flags"] if flag["rule_id"] == risk.CONFLICT]
+    drafted = iter(payload["key_review_items"])
     sections = dict(base)
     sections["executive_summary"] = payload["executive_summary"]
-    sections["advisor_talking_points"] = payload["advisor_talking_points"]
-    sections["client_discussion_questions"] = payload["client_discussion_questions"]
-    sections["follow_up_items"] = payload["follow_up_items"]
+    sections["advisor_talking_points"] = [
+        *(_talking_point(flag, used_by(analysis["summary"])) for flag in own), *payload["advisor_talking_points"]]
+    sections["client_discussion_questions"] = [
+        *(_DISCUSSION_QUESTIONS[flag["rule_id"]] for flag in own), *payload["client_discussion_questions"]]
+    sections["follow_up_items"] = [*(_FOLLOW_UPS[flag["rule_id"]] for flag in own), *payload["follow_up_items"]]
     sections["key_review_items"] = [
-        {**base_item, "message": llm_item["narrative"]}
-        for base_item, llm_item in zip(base["key_review_items"], payload["key_review_items"])
+        item if item["rule_id"] == risk.CONFLICT else {**item, "message": next(drafted)["narrative"]}
+        for item in base["key_review_items"]
     ]
     # portfolio_snapshot, evidence_table, data_assumptions, and
     # compliance_disclaimer remain the deterministic originals by design.

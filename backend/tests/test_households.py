@@ -3,13 +3,14 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from contextlib import closing
 import json
+import re
 import sqlite3
 
 from fastapi.testclient import TestClient
 import pytest
 
 from app import db, households, main
-from tests.conftest import api_client
+from tests.conftest import REPO_ROOT, api_client
 
 
 @pytest.fixture
@@ -63,6 +64,47 @@ def test_unknown_not_zero_and_incomplete_never_shows_surplus(client,profile):
     profile['cash_flow_complete']=True
     record=make(client,profile)
     assert record['summary']['monthly_net']=='4000.01'
+
+
+def flow(name,kind,amount,frequency='monthly'):
+    return {'id':name,'name':name,'kind':kind,'amount':amount,'frequency':frequency}
+
+
+def test_a_withdrawal_never_hides_a_shortfall(client,profile):
+    """A $2,000 pension and $3,000 from an IRA against $4,500 of bills used to read as $500 to spare."""
+    profile['cash_flows']=[flow('Pension','income','2000'),flow('From the IRA','withdrawal','36000','annual'),flow('Bills','essential','4500')]
+    s=make(client,profile)['summary']
+    assert (s['monthly_net'],s['annual_net'])==('-2500.00','-30000.00')
+    assert (s['monthly_withdrawals'],s['monthly_after_withdrawals'],s['annual_after_withdrawals'])==('3000.00','500.00','6000.00')
+    assert s['annual_known']=={'income':'24000.00','withdrawal':'36000.00','essential':'54000.00','discretionary':'0.00','irregular':'0.00'}
+    assert s['annual_known_expenses']=='54000.00'
+
+
+def test_the_monthly_figures_add_up_to_the_cent(client,profile):
+    """100.03 a year is 8.34 a month, and twice that is 16.67: the parts on screen would not add up."""
+    profile['cash_flows']=[flow('Pay','income','100.03','annual'),flow('Fund','withdrawal','100.03','annual')]
+    s=make(client,profile)['summary']
+    assert (s['monthly_net'],s['monthly_withdrawals'],s['monthly_after_withdrawals'])==('8.34','8.34','16.68')
+    assert s['annual_after_withdrawals']=='200.06'
+
+
+@pytest.mark.parametrize('rows,complete', [
+    ([flow('Pay','income','10')],True),
+    ([flow('Pay','income','10'),flow('Fund','withdrawal','0')],True),
+    ([flow('Pay','income','10'),flow('Fund','withdrawal','5')],False),
+    ([flow('Pay','income','10'),flow('Fund','withdrawal',None)],False),
+], ids=['none','zero','incomplete','unknown'])
+def test_withdrawals_are_left_out_until_there_is_something_to_say(client,profile,rows,complete):
+    profile.update(cash_flows=rows,cash_flow_complete=complete)
+    s=make(client,profile)['summary']
+    assert s['monthly_net']==('10.00' if complete else None)
+    assert [s[key] for key in ('monthly_withdrawals','monthly_after_withdrawals','annual_after_withdrawals')]==[None]*3
+
+
+def test_the_page_offers_the_cash_flows_that_can_be_saved():
+    page=(REPO_ROOT/'frontend/lib/households.ts').read_text(encoding='utf-8')
+    offered=re.findall(r"^  (\w+): '",page.split('CASH_FLOW_KINDS = {')[1].split('}')[0],re.MULTILINE)
+    assert offered==households.CashFlow.model_json_schema()['properties']['kind']['enum']
 
 
 def test_empty_household_is_valid_incomplete_context(client):
@@ -128,6 +170,22 @@ def test_two_writers_only_one_wins(client,profile):
     with ThreadPoolExecutor(max_workers=2) as executor:
         assert sorted(executor.map(write,['First','Second']))==[200,409]
     assert len(client.get(f"/households/{first['id']}/versions").json()['versions'])==2
+
+
+def test_an_attached_household_says_when_a_newer_version_was_saved(client,profile):
+    record=make(client,profile)
+    aid=client.post('/analyze/sample/growth_concentrated.csv').json()['analysis_id']
+    path=f"/analyses/{aid}/household"
+    first=client.post(path,json={'household_id':record['id'],'expected_version':1}).json()['context']
+    assert (first['version'],first['latest_version'],first['latest_saved_at'])==(1,1,record['updated_at'])
+    for version,name in ((1,'Second'),(2,'Third')):
+        latest=client.put(f"/households/{record['id']}",json={'profile':{**profile,'name':name},'expected_version':version}).json()
+    after=client.get(path).json()['context']
+    assert after=={**first,'latest_version':3,'latest_saved_at':latest['updated_at']}
+    assert after['profile']['name']=='Fictional household'
+    offered=client.get(f'/analyses/{aid}/reports/draft').json()['household']
+    assert {key:offered[key] for key in ('name','version','latest_version','latest_saved_at')}=={
+        'name':'Fictional household','version':1,'latest_version':3,'latest_saved_at':latest['updated_at']}
 
 
 def test_context_is_frozen_and_analysis_and_brief_unchanged(client,profile):

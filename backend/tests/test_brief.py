@@ -4,7 +4,9 @@ from app import compliance, db
 from app.brief import (
     SECTION_ORDER,
     SECTION_TITLES,
+    _money,
     _walk_strings,
+    _when,
     brief_to_html,
     brief_to_markdown,
     generate_brief,
@@ -136,7 +138,9 @@ def test_markdown_report_header_block(mismatch_brief):
     md = brief_to_markdown(mismatch_brief)
     assert f"**Analysis ID** | {mismatch_brief['analysis_id']}" in md
     assert f"**Source file** | {mismatch_brief['source_name']}" in md
-    assert f"**Generated** | {mismatch_brief['generated_at']}" in md
+    # Readable in the document; the stored record keeps the exact timestamp.
+    assert f"**Generated** | {_when(mismatch_brief['generated_at'])}" in md
+    assert _when("2026-11-08T09:05:33.123456+00:00") == "November 8, 2026 at 09:05 UTC"
     assert f"**Engine version** | {mismatch_brief['engine_version']}" in md
 
 
@@ -172,6 +176,13 @@ def test_html_evidence_rendered_as_list_not_flattened_row(mismatch_brief):
     assert "risk_tolerance: Conservative" in html
     # Old flattened single-cell format (key=value; key=value) should be gone.
     assert "risk_tolerance=" not in html
+
+
+def test_a_phone_scrolls_the_wide_table_and_not_the_page(mismatch_brief):
+    """At 390 pixels the holdings table is 61 pixels too wide. verify_workspace.py checks it in a browser."""
+    html = brief_to_html(mismatch_brief)
+    assert "@media screen and (max-width: 600px)" in html and "table.wide { display: block; overflow-x: auto; }" in html
+    assert "<h3>Top holdings</h3><table class='short wide'>" in html
 
 
 def test_html_print_media_rules_present(mismatch_brief):
@@ -212,3 +223,21 @@ def test_unknown_generator_rejected(tmp_path, simple_csv):
     analysis = _analysis_for(tmp_path, simple_csv.encode(), "simple.csv")
     with pytest.raises(KeyError):
         generate_brief(analysis, generator="no-such-generator")
+
+
+def test_negative_money_puts_the_sign_before_the_currency():
+    assert _money(-500) == "-$500.00"
+    assert _money(1234.5) == "$1,234.50"
+    assert _money(-0.001) == "$0.00"
+
+
+def test_exports_show_losses_with_a_leading_sign(mismatch_brief):
+    for rendered in (brief_to_markdown(mismatch_brief), brief_to_html(mismatch_brief)):
+        assert "-$500.00" in rendered  # BND in the sample
+        assert "$-" not in rendered
+
+
+def test_list_evidence_is_readable_in_exports(tmp_path):
+    csv_bytes = (SAMPLES_DIR / "growth_concentrated.csv").read_bytes()
+    brief = generate_brief(_analysis_for(tmp_path, csv_bytes, "growth_concentrated.csv"))
+    assert "- tickers: AAPL, MSFT, NVDA" in brief_to_markdown(brief)

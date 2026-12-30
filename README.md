@@ -1,10 +1,24 @@
 # AdvisorLens
 
-AdvisorLens is an AI-assisted **portfolio review support tool for financial advisors**.
-Upload (or pick) a **synthetic** portfolio CSV, run **deterministic analysis rules**, review
-a dashboard of summary metrics and advisor review items, browse saved analyses, and generate
-an advisor-presentable **Client Portfolio Review Brief** with Markdown, HTML, and
-print-ready PDF export. Every analysis is stored with an audit trail.
+AdvisorLens is a **portfolio review workspace for financial advisors**, with optional AI drafting.
+Upload (or pick) a **synthetic** portfolio CSV and AdvisorLens runs **deterministic review
+rules** against it. The advisor then works the review through: record decisions and follow-up
+dates per finding, compare the allocation with advisor-entered targets, attach household
+context, and produce a **meeting brief** and an **approved client report** (Markdown, HTML, PDF).
+Every analysis is stored with an audit trail.
+
+## The workspace
+
+| Where | What it does |
+|---|---|
+| **Overview** | Start a review (drag and drop, template, or sample), see follow-ups from every analysis by due date, and reopen recent work |
+| **Review** | All five checks with measured value against threshold, including those that passed; findings with evidence, status, note, follow-up date and revision history |
+| **Portfolio** | Asset, sector and account-type allocation; every holding, searchable and sortable, combined across accounts or not |
+| **Compare** | Current allocation against advisor-entered targets in percentage points and dollars, saved as immutable records ([details](docs/ALLOCATION-COMPARISON.md)) |
+| **Meeting brief / Client report** | Internal brief with exports; client report built from explicit selections and frozen on approval |
+
+The address bar records the open analysis and tab, so refresh, Back and shared links work.
+Drafts survive moving around the workspace, and leaving one asks first. Light and dark themes.
 
 > **Compliance posture**
 > - Synthetic sample data only — no real client data, no brokerage connections, no market data APIs.
@@ -22,10 +36,10 @@ print-ready PDF export. Every analysis is stored with an audit trail.
 | Frontend  | Next.js 16 (App Router) + Tailwind CSS 4 |
 | Backend   | FastAPI (Python 3.11)                     |
 | Analytics | Pandas                                    |
-| Storage   | SQLite (analyses + briefs + append-only audit log) |
+| Storage   | SQLite (analyses, reviews, comparisons, households, briefs, reports, append-only audit log) |
 | PDF export| Headless Chromium via Playwright (renders the same HTML template) |
 | LLM (optional) | OpenAI-compatible `/chat/completions` provider behind the `GENERATORS` registry |
-| Tests     | pytest (181 tests, including household/review workflows and PDF integration checks)                        |
+| Tests     | pytest (714 tests) plus a browser acceptance suite covering every workflow                        |
 
 shadcn/ui and integrations (FMP/Plaid/SnapTrade/Langfuse) are deliberately deferred. The
 brief generator is deterministic by default; an optional LLM generator (`llm-v1`) drafts
@@ -37,8 +51,19 @@ narrative language only and requires no API keys unless explicitly enabled.
 backend/
   app/
     ingestion.py    # CSV parsing + validation (schema, numerics, enums)
+    account_types.py # one list of account types for files and household profiles
+    classification.py  # what an asset class or sector label counts as, and when a label cannot tell
     analytics.py    # total value, asset/sector allocation, top holdings, unrealized G/L
-    rules.py        # deterministic review rules -> Flags with evidence + thresholds
+    review_settings.py # the four limits, in one record saved with each analysis
+    limits.py       # the only comparison of an amount with a limit, in whole cents
+    rules.py        # deterministic review rules -> Flags with evidence, plus every check's outcome
+    client_wording.py # the same findings in words for the client
+    risk.py         # the client's risk answer when the file and the household disagree
+    reviews.py      # decisions, notes, follow-up dates, revision history, worklist
+    allocations.py  # current-versus-target comparison (exact Decimal arithmetic)
+    households.py   # versioned household profiles and cash flow
+    reports.py      # approved client reports with frozen exports
+    security.py     # shared-demo access control
     compliance.py   # banned-phrase guard applied to every generated flag and brief
     brief.py        # Client Portfolio Review Brief generators + Markdown/HTML rendering
     llm.py          # optional LLM config (env) + OpenAI-compatible/mock providers
@@ -61,19 +86,40 @@ ticker,security_name,asset_class,sector,shares,market_value,cost_basis,account_t
 ```
 
 - `asset_class`: Equity, Fixed Income, Cash, …
-- `account_type`: Taxable / Individual / Joint (taxable) or Traditional IRA / Roth IRA / 401k / 403b / Rollover IRA (retirement)
-- `risk_tolerance`: Conservative, Moderate, Aggressive
+- `account_type`: Taxable, Individual, Joint or Savings (taxable), or Traditional IRA, Rollover IRA, Roth IRA, 401(k) or 403(b)
+  (retirement). `401k` and `roth ira` are read the same way. Household profiles use the same list.
+- `risk_tolerance`: Conservative, Moderate, Aggressive. If the rows disagree, the advisor is asked to confirm one.
 - Market value is the authoritative amount; percentages are of total portfolio market value.
+- Amounts may be written `60000`, `"60,000.00"` or `"$60,000.00"`. A value with a comma in it needs the quotation marks.
+- The file is read as UTF-8. Excel's plain "CSV" on Windows is not, so it is read as Windows text, and a note shows the names
+  with special characters.
+
+Two columns are optional:
+
+- `security_type`: Company, Fund or US Treasury. Without it, the type is read from the name, and the holdings list says so.
+- `issuer`: the company behind a security. Securities with the same issuer count as one in the company check, so that 11% in
+  GOOG and 11% in GOOGL read as 22% in Alphabet. Without it, every ticker counts on its own.
+
+Any other column is not read, and the analysis names it. A column that appears twice is refused.
 
 ## Five advisor review rules plus one compliance guardrail
 
-| rule_id                        | Trigger                                              | Severity |
-|--------------------------------|------------------------------------------------------|----------|
-| `concentration_single_holding` | Any single non-cash holding > 20% of portfolio       | high     |
-| `concentration_sector`         | Any non-cash sector > 35% of portfolio               | medium   |
-| `cash_drag`                    | Cash > 10% of portfolio                              | medium   |
-| `risk_tolerance_mismatch`      | Conservative profile with equity > 60% of portfolio  | high     |
-| `tax_review_taxable_loss`      | Unrealized loss in a **taxable** account (surfaced as a "tax-related review consideration") | info |
+| rule_id                        | Raised by                                                        | Review setting | Review priority |
+|--------------------------------|------------------------------------------------------------------|----------------|-----------------|
+| `concentration_single_holding` | One company above its share of the portfolio (funds are left out) | 20%            | high            |
+| `concentration_sector`         | One recognized sector above its share of the portfolio           | 35%            | medium          |
+| `cash_drag`                    | Cash above its share of the portfolio                            | 10%            | medium          |
+| `risk_tolerance_mismatch`      | Stocks above their share, for a Conservative answer              | 60%            | high            |
+| `tax_review_taxable_loss`      | Any unrealized loss in a **taxable** account (surfaced as a "tax-related review consideration") | none | for information |
+
+The four numbers are AdvisorLens review settings. They prompt a conversation and are not rules of
+finance. They live in one record, `backend/app/review_settings.py`. Each analysis stores the settings
+it was made with, and every page, brief and report reads them from there, so changing the record
+never changes an earlier analysis. A test keeps this table and the landing page in step with it.
+
+Two more findings ask for a decision instead of a discussion, because the app does not guess:
+`classification_needed` when a label in the file leaves a check undecided, and `risk_answer_conflict`
+when the file and the attached household, or two rows of the file, give different risk answers.
 
 **Compliance guardrail (not a user-facing review flag):** retirement accounts never
 receive tax review language — enforced inside the rule, re-checked by the runtime
@@ -83,9 +129,9 @@ compliance guard, and covered by tests.
 
 | File                        | Demonstrates                                                        |
 |-----------------------------|---------------------------------------------------------------------|
-| `growth_concentrated.csv`   | Single-holding concentration (NVDA 24%), Technology sector 56%, tax-related review consideration |
+| `growth_concentrated.csv`   | Single-company concentration (NVDA 24%), Technology sector 56%, tax-related review consideration |
 | `conservative_mismatch.csv` | Conservative profile with 70% equity, tax-related review consideration (IRA losses correctly ignored) |
-| `retiree_cash_drag.csv`     | 18% cash (cash drag) and a retirement-account loss that produces no tax language |
+| `retiree_cash_drag.csv`     | 18% cash and a retirement-account loss that produces no tax language |
 | `margaret_retiree_tech_heavy.csv` | "Margaret, 62", the landing page's fictional sample client: AAPL 22%, Technology 40%, Conservative profile with 62% equity, taxable BND loss (IRA loss on JNJ correctly ignored) |
 
 The landing page's sample brief (`frontend/public/samples/margaret-review-brief.pdf`, plus a
@@ -316,9 +362,11 @@ Details: [Household workflow](docs/HOUSEHOLDS.md).
 
 ### Approved client reports
 
-From an analysis, **Client report** lets the advisor write a client-facing summary, choose
-follow-ups (with separate client-facing text) and household context, preview the exact
-report, and approve it. Approval is refused if any cited source changed after the preview.
+From an analysis, **Client report** lets the advisor write a client-facing summary, tick the
+findings the client sees, add follow-ups (with separate client-facing text) and household
+context, preview the exact report, and approve it. Resolved findings start unticked, and the
+approval box lists what is left out. The client reads a sentence written for clients, never the
+advisor's or a language model's. Approval is refused if any cited source changed after the preview.
 Approved reports and their Markdown/HTML/PDF files are stored and cannot be modified, so later
 edits never change an earlier report. Each report states that it covers only the analyzed CSV
 and labels any household account inventory as advisor-entered and unreconciled.

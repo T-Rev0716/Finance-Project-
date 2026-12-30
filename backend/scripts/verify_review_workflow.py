@@ -7,21 +7,24 @@ Usage: python backend/scripts/verify_review_workflow.py [artifact-directory]
 import json
 import os
 import secrets
+import signal
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
+from functools import partial
 from urllib.request import urlopen
 
 from playwright.sync_api import sync_playwright, expect
 
-from harness_api import SameSiteApi, sign_in
+from harness_api import APP_ORIGIN, SameSiteApi, sign_in, start_sample
 from verify_access_protection import (verify_before_sign_in, verify_exports_protected_after_workflow,
                                       verify_no_secret_exposure, verify_restore_invalidates_sessions,
                                       verify_sign_out_failures, verify_with_session)
 from verify_client_report import verify_client_report
 from verify_households import verify_households
+from verify_workspace import verify_workspace
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'backend'))
@@ -101,16 +104,21 @@ with tempfile.TemporaryDirectory() as temporary:
             access_checks += verify_sign_out_failures(browser, OUT, creds, backend)
             api = SameSiteApi(page)
             page.goto('http://127.0.0.1:3100/workspace')
-            page.get_by_role('button', name='growth concentrated', exact=True).click()
+            start_sample(page, 'Concentrated growth')
             card = page.get_by_role('article').first
             expect(card.get_by_label('Review status')).to_have_value('open')
             card.get_by_label('Review status').select_option('follow_up')
             card.get_by_label('Advisor note', exact=True).fill('Confirm liquidity needs at the next meeting.')
             card.get_by_role('button', name='Save review', exact=True).click()
             expect(card.get_by_role('status')).to_have_text('Review saved.')
-            page.reload()
-            page.get_by_role('button', name='history', exact=True).click()
-            page.get_by_role('button', name='Open', exact=True).first.click()
+            page.reload()  # The URL carries the analysis, so a refresh returns to it.
+            expect(page.get_by_role('article').first.get_by_label('Review status')).to_have_value('follow_up')
+            page.goto(f'{APP_ORIGIN}/workspace')
+            page.get_by_role('button', name='Reopen Concentrated growth', exact=True).click()  # Back to its note.
+            expect(page.get_by_role('article').first.get_by_label('Review status')).to_have_value('follow_up')
+            page.goto(f'{APP_ORIGIN}/workspace')
+            page.get_by_role('link', name='History', exact=True).click()
+            page.get_by_role('region', name='Saved analyses').get_by_role('button', name='Concentrated growth').first.click()
             card = page.get_by_role('article').first
             expect(card.get_by_label('Review status')).to_have_value('follow_up')
             expect(card.get_by_label('Advisor note', exact=True)).to_have_value('Confirm liquidity needs at the next meeting.')
@@ -142,8 +150,9 @@ with tempfile.TemporaryDirectory() as temporary:
             # Existing print endpoint must still yield an actual PDF.
             pdf = api.get(f'/analyses/{aid}/brief/pdf')
             assert pdf.status == 200 and pdf.body().startswith(b'%PDF')
-            (OUT/'result.json').write_text(json.dumps({'status':'passed','checks':['save','reload','resolve-note-required','history','stale-update-conflict','mobile-overflow','no-page-errors','pdf-export']}))
-            for name, check in [('household', verify_households), ('report', verify_client_report)]:
+            (OUT/'result.json').write_text(json.dumps({'status':'passed','checks':['save','reload','sample-reopens-its-notes','resolve-note-required','history','stale-update-conflict','mobile-overflow','no-page-errors','pdf-export']}))
+            for name, check in [('household', verify_households), ('report', verify_client_report),
+                                ('workspace', partial(verify_workspace, db_path=backend.db_path))]:
                 try:
                     check(page, OUT)
                 except Exception:
@@ -164,9 +173,11 @@ with tempfile.TemporaryDirectory() as temporary:
         if 'backend' in globals():
             backend.stop()
         for process in reversed(processes):
-            process.terminate()
+            # npm starts the Next.js server as a child: signal the whole session, or it keeps
+            # the port and a later run would silently test this build instead of its own.
+            os.killpg(process.pid, signal.SIGTERM)
             try:
                 process.wait(timeout=10)
             except subprocess.TimeoutExpired:
-                process.kill()
+                os.killpg(process.pid, signal.SIGKILL)
         log.close()

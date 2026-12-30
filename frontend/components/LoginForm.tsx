@@ -46,18 +46,18 @@ export default function LoginForm({ next }: { next: string }) {
           maxLength={256}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className="mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+          className="field mt-1"
         />
       </div>
       {error && (
-        <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-800">
+        <p role="alert" className="rounded-md bg-high-soft p-3 text-sm text-high">
           {error}
         </p>
       )}
       <button
         type="submit"
         disabled={busy || !password}
-        className="w-full rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
+        className="btn-primary w-full"
       >
         {busy ? "Signing in…" : "Sign in"}
       </button>

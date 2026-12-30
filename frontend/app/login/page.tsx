@@ -30,25 +30,25 @@ export default async function LoginPage({
   const signedOut = params.signedOut !== undefined && state === "signed-out";
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 px-6 font-sans text-slate-900">
-      <div className="w-full max-w-sm rounded-xl border border-slate-200 bg-white p-8 shadow-sm">
-        <Link href="/" className="text-sm font-semibold tracking-tight text-slate-900">
+    <main className="flex min-h-screen items-center justify-center bg-shell px-6 font-sans text-ink">
+      <div className="w-full max-w-sm rounded-lg bg-surface p-8 shadow-xl">
+        <Link href="/" className="text-sm font-semibold tracking-tight text-ink">
           AdvisorLens
         </Link>
         <h1 className="mt-4 text-xl font-semibold">Sign in to the demo workspace</h1>
-        <p className="mt-2 text-sm leading-relaxed text-slate-600">
+        <p className="mt-2 text-sm leading-relaxed text-muted">
           This is a shared demonstration workspace with fictional data. Everyone who signs in with the demo
           password sees and edits the same analyses, households and reports.
         </p>
         {signedOut && (
-          <p role="status" className="mt-4 rounded-md bg-emerald-50 p-3 text-sm text-emerald-800">
+          <p role="status" className="mt-4 rounded-md bg-good-soft p-3 text-sm text-good">
             You have been signed out.
           </p>
         )}
         {configured ? (
           <LoginForm next={next} />
         ) : (
-          <p role="alert" className="mt-6 rounded-md bg-red-50 p-3 text-sm text-red-800">
+          <p role="alert" className="mt-6 rounded-md bg-high-soft p-3 text-sm text-high">
             Access protection is not configured on this server, so sign-in is disabled.
           </p>
         )}

@@ -1,11 +1,21 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { HouseholdContext as Context, HouseholdListItem, householdRequest } from '@/lib/households';
+import type { RiskState } from '@/lib/api';
+import { HouseholdContext as Context, HouseholdListItem, householdRequest, newerVersion } from '@/lib/households';
+import { formatDay } from '@/lib/format';
 
-export default function HouseholdContext({ analysisId, sourceName, onAttached }: {
+/** The household's answer in relation to the file's, once the analysis has been read with both. */
+function besideTheFile({ file, file_complete, household }: RiskState): string {
+  if (!household) return '';
+  if (file.length > 1 || !file_complete) return 'This file gives more than one answer.';
+  return household.answer === file[0].answer ? 'This file says the same.' : `This file says ${file[0].answer}.`;
+}
+
+export default function HouseholdContext({ analysisId, sourceName, risk, onAttached }: {
   analysisId: number;
   sourceName: string;
+  risk: RiskState;
   onAttached?: () => void;
 }) {
   const [context, setContext] = useState<Context | null>(null);
@@ -56,46 +66,61 @@ export default function HouseholdContext({ analysisId, sourceName, onAttached }:
   }
 
   return (
-    <section className="rounded-lg border border-teal-200 bg-teal-50 p-5" aria-label="Household context">
+    <section className="panel" aria-label="Household context">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-semibold text-teal-950">Household context</h2>
-        <Link className="text-sm text-teal-800 underline underline-offset-4" href="/households">Manage households</Link>
+        <h2 className="panel-title">Household context</h2>
+        <Link className="text-sm font-medium text-accent-text underline-offset-4 hover:underline" href="/households">Manage households</Link>
       </div>
       {busy && <p role="status" className="mt-3 text-sm">Loading household context…</p>}
-      {error && <p role="alert" className="mt-3 text-sm text-red-800">{error}</p>}
+      {error && <p role="alert" className="mt-3 text-sm text-high">{error}</p>}
 
       {context && (
         <div className="mt-3">
           <p className="font-medium">{context.profile.name} · version {context.version}</p>
-          <p className="mt-1 text-sm text-slate-600">
-            Profile as of {context.profile.as_of} · {context.profile.members.map(m => m.name).join(', ') || 'Members not entered'}
+          <p className="mt-1 text-sm text-muted">
+            Profile as of {formatDay(context.profile.as_of)} · {context.profile.members.map(m => m.name).join(', ') || 'Members not entered'}
           </p>
+          {newerVersion(context) && <p className="mt-3 rounded-md bg-medium-soft px-3 py-2 text-sm text-medium">{newerVersion(context)}</p>}
           <p className="mt-2 text-sm">{context.profile.priorities || 'Priorities not yet recorded.'}</p>
+          <dl className="mt-3 space-y-2 text-sm">
+            <div>
+              <dt className="text-muted">Risk answer</dt>
+              <dd>
+                <span className="font-medium capitalize">{context.profile.risk_tolerance === 'unknown' ? 'Not known' : context.profile.risk_tolerance}</span>
+                {risk.household && <span className="text-muted"> · {besideTheFile(risk)}</span>}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted">Capacity for loss</dt>
+              <dd className="whitespace-pre-wrap break-words">{context.profile.risk_capacity_notes || 'Not yet recorded.'}</dd>
+            </div>
+          </dl>
           <details className="mt-3 text-sm">
             <summary className="cursor-pointer">Goals in this saved snapshot</summary>
             <ul className="mt-2 space-y-2">
-              {context.profile.goals.map(g => <li key={g.id}>{g.name} · {g.priority} · {g.target_date || 'Timing unknown'}</li>)}
+              {context.profile.goals.map(g => <li key={g.id}>{g.name} · {g.priority} · {g.target_date ? formatDay(g.target_date) : 'Timing unknown'}</li>)}
             </ul>
           </details>
-          <p className="mt-3 text-xs leading-5 text-teal-900">
-            This context is fixed to the attached version. Later profile edits do not change it. Portfolio rules still use
-            the original CSV inputs; household context only reaches a client report if you select it there.
+          <p className="mt-3 text-xs leading-5 text-muted">
+            This context is fixed to the attached version. Later profile edits do not change it. If its risk answer differs
+            from this file&apos;s, a finding asks you to confirm which one applies. Nothing else here affects the checks, and
+            it reaches a client report only if you select it there.
           </p>
         </div>
       )}
 
       {!context && loaded && (
         <div className="mt-3">
-          <p className="text-sm text-slate-600">
-            Attach a saved household version for meeting context. The association is permanent; create a new analysis to
-            use a different snapshot.
+          <p className="text-sm text-muted">
+            Attach a saved household version for meeting context, and to compare its risk answer with this file&apos;s. The
+            association is permanent; create a new analysis to use a different snapshot.
           </p>
-          <div className="mt-3 flex flex-wrap items-end gap-3">
-            <div className="min-w-0 flex-1 text-sm">
+          <div className="mt-3 space-y-3">
+            <div className="min-w-0 text-sm font-medium">
               <label htmlFor={`household-choice-${analysisId}`}>Saved household</label>
               <select
                 id={`household-choice-${analysisId}`}
-                className="mt-1 block w-full rounded-md border border-slate-300 bg-white p-2"
+                className="field mt-1"
                 value={selected}
                 onChange={e => { setSelected(e.target.value); setConfirming(false); }}
                 disabled={busy || confirming}
@@ -105,29 +130,29 @@ export default function HouseholdContext({ analysisId, sourceName, onAttached }:
               </select>
             </div>
             <button type="button" disabled={busy || !chosen || confirming} onClick={() => setConfirming(true)}
-              className="rounded-md bg-teal-800 px-3 py-2 text-sm text-white disabled:opacity-50">
+              className="btn-primary">
               Attach snapshot
             </button>
-            <button type="button" disabled={busy} onClick={refresh} className="text-sm text-teal-800 underline">
+            <button type="button" disabled={busy} onClick={refresh} className="btn-quiet">
               Refresh households
             </button>
           </div>
           {confirming && chosen && (
-            <div role="group" aria-label="Confirm household attachment" className="mt-4 rounded-md border border-amber-300 bg-white p-4 text-sm">
+            <div role="group" aria-label="Confirm household attachment" className="mt-4 rounded-md border border-line-strong bg-surface p-4 text-sm">
               <p className="font-medium">Permanently attach this household snapshot?</p>
-              <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
-                <dt className="text-slate-500">Household</dt><dd>{chosen.name}</dd>
-                <dt className="text-slate-500">Saved version</dt><dd>{chosen.version}</dd>
-                <dt className="text-slate-500">Analysis</dt><dd>#{analysisId} · {sourceName}</dd>
+              <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
+                <dt className="text-muted">Household</dt><dd className="break-words">{chosen.name}</dd>
+                <dt className="text-muted">Saved version</dt><dd>{chosen.version}</dd>
+                <dt className="text-muted">Analysis</dt><dd className="break-words">#{analysisId} · {sourceName}</dd>
               </dl>
-              <p className="mt-2 text-slate-600">
+              <p className="mt-2 text-muted">
                 This cannot be undone or changed later. Confirm that this analysis belongs to this household.
               </p>
-              <div className="mt-3 flex gap-3">
-                <button type="button" disabled={busy} onClick={attach} className="rounded-md bg-teal-800 px-3 py-2 text-white disabled:opacity-50">
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" disabled={busy} onClick={attach} className="btn-primary">
                   Confirm permanent attachment
                 </button>
-                <button type="button" disabled={busy} onClick={() => setConfirming(false)} className="rounded-md border border-slate-300 px-3 py-2">
+                <button type="button" disabled={busy} onClick={() => setConfirming(false)} className="btn-secondary">
                   Cancel
                 </button>
               </div>

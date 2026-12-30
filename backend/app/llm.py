@@ -24,9 +24,20 @@ class LLMProviderError(RuntimeError):
     """Raised when the provider is unavailable, misconfigured, or the call fails."""
 
 
+def _is_placeholder(value: str) -> bool:
+    """Template text copied from docs ("<your model name>", "REPLACE_ME…") is not a value."""
+    return (value.startswith("<") and value.endswith(">")) or value.lower().startswith("replace_me")
+
+
 def _env(name: str) -> str | None:
     value = os.environ.get(name, "").strip()
-    return value or None
+    return None if not value or _is_placeholder(value) else value
+
+
+def placeholder_settings() -> list[str]:
+    """Names (never values) of LLM settings that still hold template text."""
+    return sorted(name for name, value in os.environ.items()
+                  if name.startswith("ADVISORLENS_LLM_") and _is_placeholder(value.strip()))
 
 
 @dataclass(frozen=True)

@@ -8,10 +8,12 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import db
+from . import db, reviews
+from .account_types import IN_HOUSEHOLDS
 
 Money = Annotated[Decimal, Field(ge=0, le=1_000_000_000_000, max_digits=15, decimal_places=2, allow_inf_nan=False)]
 Text = Annotated[str, Field(min_length=1, max_length=120)]
+SPENDING = ('essential', 'discretionary', 'irregular')
 
 
 class Model(BaseModel):
@@ -36,7 +38,7 @@ class Account(Model):
     id: Text
     name: Text
     owner_ids: list[Text] = Field(min_length=1, max_length=20)
-    account_type: Literal['Taxable', 'Traditional IRA', 'Roth IRA', '401(k)', 'Savings', 'Other', 'Unknown'] = 'Unknown'
+    account_type: Literal[IN_HOUSEHOLDS] = 'Unknown'
     balance: Money | None = None
     as_of: date | None = None
     evidence: Literal['estimated', 'confirmed'] = 'estimated'
@@ -53,7 +55,8 @@ class Account(Model):
 class CashFlow(Model):
     id: Text
     name: Text
-    kind: Literal['income', 'essential', 'discretionary', 'irregular']
+    # A withdrawal moves money the household already has. Counted as income, it would hide a shortfall.
+    kind: Literal['income', 'withdrawal', 'essential', 'discretionary', 'irregular']
     amount: Money | None = None
     frequency: Literal['monthly', 'annual'] = 'monthly'
     evidence: Literal['estimated', 'confirmed'] = 'estimated'
@@ -100,12 +103,26 @@ def _money(value: Decimal) -> str:
     return str(value.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
 
 
+def _cash_flow(annual: dict[str, Decimal], complete: bool) -> dict:
+    """Income minus spending, and what the withdrawals then change. Withheld until the inventory is complete."""
+    net = annual['income'] - sum(annual[kind] for kind in SPENDING)
+    monthly_net, monthly_withdrawals = _money(net / 12), _money(annual['withdrawal'] / 12)
+    drawn = complete and annual['withdrawal'] > 0
+    return {
+        'monthly_net': monthly_net if complete else None,
+        'annual_net': _money(net) if complete else None,
+        'monthly_withdrawals': monthly_withdrawals if drawn else None,
+        # The sum of the two monthly figures above, so that the three add up to the cent.
+        'monthly_after_withdrawals': _money(Decimal(monthly_net) + Decimal(monthly_withdrawals)) if drawn else None,
+        'annual_after_withdrawals': _money(net + annual['withdrawal']) if drawn else None,
+    }
+
+
 def summarize(profile: Profile) -> dict:
-    annual = {kind: Decimal(0) for kind in ('income', 'essential', 'discretionary', 'irregular')}
+    annual = {kind: Decimal(0) for kind in ('income', 'withdrawal', *SPENDING)}
     for row in profile.cash_flows:
         if row.amount is not None:
             annual[row.kind] += row.amount * (12 if row.frequency == 'monthly' else 1)
-    expenses = sum((annual[k] for k in ('essential', 'discretionary', 'irregular')), Decimal(0))
     complete = profile.cash_flow_complete
     missing = []
     if not profile.members:
@@ -138,9 +155,8 @@ def summarize(profile: Profile) -> dict:
         'account_total_complete': bool(profile.accounts) and len(balances) == len(profile.accounts),
         'valuation_dates': dates, 'mixed_valuation_dates': len(dates) > 1,
         'annual_known': {k: _money(v) for k, v in annual.items()},
-        'annual_known_expenses': _money(expenses),
-        'monthly_net': _money((annual['income'] - expenses) / 12) if complete else None,
-        'annual_net': _money(annual['income'] - expenses) if complete else None,
+        'annual_known_expenses': _money(sum(annual[kind] for kind in SPENDING)),
+        **_cash_flow(annual, complete),
         'cash_flow_complete': complete,
         'estimated_items': sum(r.evidence == 'estimated' for r in [*profile.accounts, *profile.cash_flows]),
         'missing_information': missing,
@@ -196,14 +212,17 @@ def get(db_path, household_id):
         return _record(_find(conn, household_id))
 
 
-def _linked(conn, analysis_id):
-    row = conn.execute('''SELECT h.household_id, h.version, h.linked_at, v.profile_json
-        FROM analysis_households h JOIN household_versions v
-        ON h.household_id=v.household_id AND h.version=v.version WHERE h.analysis_id=?''', (analysis_id,)).fetchone()
+def attached(conn, analysis_id) -> dict | None:
+    """The household version of an analysis, which never changes, and the latest version the profile has since."""
+    row = conn.execute('''SELECT a.household_id, a.version, a.linked_at, v.profile_json,
+        h.version AS latest_version, h.updated_at AS latest_saved_at
+        FROM analysis_households a
+        JOIN household_versions v ON v.household_id=a.household_id AND v.version=a.version
+        JOIN households h ON h.id=a.household_id WHERE a.analysis_id=?''', (analysis_id,)).fetchone()
     if row is None:
         return None
-    return {'household_id': row['household_id'], 'version': row['version'], 'linked_at': row['linked_at'],
-            'profile': json.loads(row['profile_json'])}
+    record = dict(row)
+    return {'profile': json.loads(record.pop('profile_json')), **record}
 
 
 def router(db_path_provider):
@@ -241,7 +260,7 @@ def router(db_path_provider):
         with closing(db._connect(db_path_provider())) as conn:
             if not conn.execute('SELECT id FROM analyses WHERE id=?', (analysis_id,)).fetchone():
                 raise HTTPException(404, 'Analysis not found.')
-            return {'context': _linked(conn, analysis_id)}
+            return {'context': attached(conn, analysis_id)}
 
     @api.post('/analyses/{analysis_id}/household', status_code=201)
     def attach(analysis_id: int, request: Link):
@@ -252,13 +271,14 @@ def router(db_path_provider):
             row = _find(conn, request.household_id)
             if row['version'] != request.expected_version:
                 raise HTTPException(409, 'The household changed. Refresh the household list before attaching.')
-            if _linked(conn, analysis_id):
+            if attached(conn, analysis_id):
                 raise HTTPException(409, 'This analysis already has a household snapshot. Create a new analysis for different context.')
             now = db._now()
             conn.execute('INSERT INTO analysis_households (analysis_id, household_id, version, linked_at) VALUES (?, ?, ?, ?)',
                          (analysis_id, request.household_id, request.expected_version, now))
             conn.execute('INSERT INTO audit_log (analysis_id, event, detail_json, created_at) VALUES (?, ?, ?, ?)',
                          (analysis_id, 'household_context_attached', request.model_dump_json(), now))
-            return {'context': _linked(conn, analysis_id)}
+            reviews.household_attached(conn, analysis_id, json.loads(row['profile_json']))
+            return {'context': attached(conn, analysis_id)}
 
     return api

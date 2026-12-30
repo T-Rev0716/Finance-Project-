@@ -20,6 +20,13 @@ CHROMIUM_PATH = os.environ.get("ADVISORLENS_CHROMIUM_PATH", _DEFAULT_CHROMIUM_PA
 
 PDF_MARGIN = {"top": "0.6in", "bottom": "0.6in", "left": "0.6in", "right": "0.6in"}
 
+# Rendered by Chromium outside the page, so it needs its own inline styles.
+PDF_FOOTER = (
+    "<div style='width:100%;padding:0 0.6in;font:8px Helvetica,Arial,sans-serif;color:#64748b;"
+    "display:flex;justify-content:space-between'><span>AdvisorLens · synthetic demonstration data</span>"
+    "<span>Page <span class='pageNumber'></span> of <span class='totalPages'></span></span></div>"
+)
+
 
 class PdfRenderError(RuntimeError):
     """Raised when the headless browser could not render the report to PDF."""
@@ -38,6 +45,9 @@ def html_to_pdf_bytes(html: str) -> bytes:
                     format="Letter",
                     print_background=True,
                     margin=PDF_MARGIN,
+                    display_header_footer=True,
+                    header_template="<span></span>",
+                    footer_template=PDF_FOOTER,
                 )
             finally:
                 browser.close()

@@ -12,8 +12,8 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
-from . import ENGINE_VERSION, db, reviews, households, reports, security
-from .brief import GENERATORS, brief_to_html, brief_to_markdown, generate_brief, resolve_generator
+from . import ENGINE_VERSION, allocations, db, reviews, households, reports, security
+from .brief import GENERATORS, brief_to_html, brief_to_markdown, generate_brief, is_current, resolve_generator
 from .ingestion import IngestionError
 from .llm import LLMConfig
 from .pdf_export import PdfRenderError, html_to_pdf_bytes
@@ -59,8 +59,9 @@ def generator_info() -> dict:
 
 @app.get("/samples")
 def list_samples() -> dict:
-    samples = sorted(p.name for p in SAMPLES_DIR.glob("*.csv"))
-    return {"samples": samples}
+    """The fictional portfolios. The fingerprint tells an earlier analysis of one from an edited copy with its name."""
+    files = sorted(SAMPLES_DIR.glob("*.csv"))
+    return {"samples": [p.name for p in files], "sha256": {p.name: db.file_sha256(p.read_bytes()) for p in files}}
 
 
 @app.post("/analyze/sample/{name}")
@@ -77,13 +78,13 @@ def analyze_sample(name: str) -> dict:
 async def analyze_upload(file: UploadFile) -> dict:
     data = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="File too large for Phase 1 (limit 1 MB).")
+        raise HTTPException(status_code=413, detail="File too large (limit 1 MB).")
     return _analyze(data, source_name=file.filename or "uploaded.csv")
 
 
 @app.get("/analyses")
 def list_analyses(limit: int = 20) -> dict:
-    return {"analyses": db.list_analyses(DB_PATH, limit=min(limit, 100))}
+    return {"analyses": db.list_analyses(DB_PATH, limit=max(1, min(limit, 100)))}
 
 
 @app.get("/analyses/{analysis_id}")
@@ -91,19 +92,21 @@ def get_analysis(analysis_id: int) -> dict:
     result = db.get_analysis(DB_PATH, analysis_id)
     if result is None:
         raise HTTPException(status_code=404, detail=f"Analysis {analysis_id} not found.")
+    del result["findings"]  # The reviews route returns them with their review status.
     return result
 
 
 def _get_or_generate_brief(
     analysis_id: int, regenerate: bool = False, generator: str | None = None
 ) -> dict:
-    if not regenerate:
-        stored = db.get_latest_brief(DB_PATH, analysis_id)
-        if stored is not None:
-            return stored
     analysis = db.get_analysis(DB_PATH, analysis_id)
     if analysis is None:
         raise HTTPException(status_code=404, detail=f"Analysis {analysis_id} not found.")
+    if not regenerate:
+        stored = db.get_latest_brief(DB_PATH, analysis_id)
+        if stored is not None and is_current(stored, analysis):
+            # Briefs stored before engine 0.3.0 name the version that wrote them, not the one that made the analysis.
+            return {**stored, "engine_version": analysis["engine_version"]}
     brief = generate_brief(analysis, generator=generator)
     db.save_brief(DB_PATH, analysis_id, brief)
     return brief
@@ -111,7 +114,8 @@ def _get_or_generate_brief(
 
 @app.get("/analyses/{analysis_id}/brief")
 def get_brief(analysis_id: int) -> dict:
-    """Return the brief for an analysis, generating and storing it on first request."""
+    """Return the brief for an analysis. It is written and stored on the first request, and again
+    after the client's risk answer has changed."""
     return _get_or_generate_brief(analysis_id)
 
 
@@ -193,8 +197,16 @@ def save_finding_review(analysis_id: int, finding_id: str, update: reviews.Revie
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except reviews.ReviewConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except reviews.ReviewInvalid as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@app.get("/worklist")
+def get_worklist() -> dict:
+    return reviews.worklist(DB_PATH)
+
+
+app.include_router(allocations.router(lambda: DB_PATH))
 app.include_router(households.router(lambda: DB_PATH))
 app.include_router(reports.router(lambda: DB_PATH))
 app.include_router(security.router(lambda: DB_PATH))

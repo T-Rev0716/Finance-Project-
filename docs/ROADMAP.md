@@ -29,6 +29,18 @@ identifying anecdotes and photographed client values are not repository fixtures
    allowlisted server-side proxy holding a backend secret, and a default-deny API.
    Suitable for a small advisor demonstration with fictional data; see [DEPLOY.md](../DEPLOY.md).
 
+6. Workspace redesign and follow-through (December 2026): shared navigation, per-analysis
+   tabs with addressable links, outcomes for every rule, follow-up dates with a worklist
+   across analyses, full holdings explorer, light and dark themes.
+7. Current versus proposed, first increment: advisor-entered targets, exact arithmetic,
+   percentage-point and dollar differences, rationale, constraints, scope by account type,
+   and immutable saved comparisons. See [ALLOCATION-COMPARISON.md](ALLOCATION-COMPARISON.md).
+8. Repairs before the next features, engine 0.3.0 (December 2026): names in a file no longer
+   stop an analysis; limits are decided in whole cents, in one place, and saved with each
+   analysis; funds are told from companies, and a label that leaves a check open is reported
+   instead of guessed; the advisor confirms which risk answer applies when they conflict; the
+   advisor chooses the findings a client report shows, in words written for the client.
+
 Next: deploy the protected demo from `main`, then run the practitioner validation below.
 
 ## Build next
@@ -40,9 +52,8 @@ Next: deploy the protected demo from `main`, then run the practitioner validatio
    contract, reconcile imported holdings to selected accounts, distinguish tax container
    from investment structure. Manual balances and imported portfolios must never be added
    together as independent assets. Inventory totals are not net worth.
-3. **Current versus proposed:** advisor-entered targets, full-precision calculations,
-   percentage-point differences, dollar changes, rationale, constraints, explicit scope
-   (same account / household / rollover), and saved comparisons. No assumed access to
+3. **Current versus proposed, remaining work:** household and rollover scopes (these need item
+   2), and optional inclusion of a saved comparison in a client report. No assumed access to
    private investments; private equity remains visible as equity risk. Display rounding
    must not silently modify underlying allocations.
 4. **Retirement scenarios:** separately tested deterministic cash-flow engine before
@@ -50,7 +61,7 @@ Next: deploy the protected demo from `main`, then run the practitioner validatio
    Compare strategies using equal starting resources. Preserve distinction between
    arithmetic/geometric returns and return sequencing with withdrawals.
 5. **Meeting preparation and team workflow:** selected context in client-facing reports,
-   action owners, due dates, review reminders. Add simple task fields earlier when useful.
+   action owners and review reminders (follow-up dates and the worklist are done).
    Require explicit approval of what leaves the internal workspace.
 
 ## Required before real-client use

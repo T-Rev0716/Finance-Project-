@@ -2,36 +2,35 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { ReviewStatus, getBrief } from "@/lib/api";
+import { getBrief } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
 import {
   ApprovedReport,
   DraftDefaults,
+  DraftReview,
   ReportDraft,
   ReportError,
   ReportFormat,
+  ReportSources,
   approveReport,
   getDraftDefaults,
   listReports,
   previewReport,
   reportFileUrl,
 } from "@/lib/reports";
+import { newerVersion } from "@/lib/households";
+import { useUnsaved } from "@/lib/unsaved";
 
-const STATUS_LABELS: Record<ReviewStatus, string> = {
-  open: "Open",
-  discussed: "Discussed",
-  follow_up: "Follow-up",
-  resolved: "Resolved",
-};
+import { STATUS_LABELS } from "./ui";
+
 const FORMATS: { format: ReportFormat; label: string }[] = [
   { format: "markdown", label: "Markdown" },
   { format: "html", label: "HTML" },
   { format: "pdf", label: "PDF" },
 ];
-const BUTTON =
-  "rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-700";
-const PRIMARY = `${BUTTON} bg-slate-900 text-white hover:bg-slate-700`;
-const SECONDARY = `${BUTTON} border border-slate-300 bg-white hover:bg-slate-100`;
-const TEXTAREA = "mt-1 block w-full rounded-md border border-slate-300 px-3 py-2 text-sm";
+const PRIMARY = "btn-primary";
+const SECONDARY = "btn-secondary";
+const TEXTAREA = "field mt-1";
 
 interface HouseholdChoice {
   enabled: boolean;
@@ -46,14 +45,16 @@ export default function ClientReportBuilder({
   sourcesToken,
 }: {
   analysisId: number;
-  /** Incremented by the workspace when report sources change elsewhere (e.g. a household is attached). */
+  /** Goes up when a source of the report changes elsewhere: a review is saved or a household attached. */
   sourcesToken: number;
 }) {
   const [defaults, setDefaults] = useState<DraftDefaults | null>(null);
   const [summary, setSummary] = useState("");
+  // Only the ticks the advisor changed. The others follow the review: a finding resolved meanwhile turns off.
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
   const [followUps, setFollowUps] = useState<Record<string, string>>({});
   const [household, setHousehold] = useState<HouseholdChoice>(NO_HOUSEHOLD);
-  const [preview, setPreview] = useState<{ sha: string; html: string; draft: ReportDraft } | null>(null);
+  const [preview, setPreview] = useState<{ sha: string; html: string; sources: ReportSources; draft: ReportDraft } | null>(null);
   const [reports, setReports] = useState<ApprovedReport[]>([]);
   const [busy, setBusy] = useState(false);
   const [approving, setApproving] = useState(false);
@@ -63,6 +64,8 @@ export default function ClientReportBuilder({
   // Bumped on every draft or source change; a preview response is only accepted for the
   // revision it was requested for, so a slow response can't revive an outdated draft.
   const draftRevision = useRef(0);
+  const [edited, setEdited] = useState(false);
+  useUnsaved(`report-${analysisId}`, "client report draft", edited);
 
   useEffect(() => {
     let active = true;
@@ -84,11 +87,13 @@ export default function ClientReportBuilder({
     return (value: T) => {
       draftRevision.current += 1;
       setter(value);
+      setEdited(true);
       setPreview(null);
       setMessage("");
     };
   }
   const editSummary = edit(setSummary);
+  const editChoices = edit(setChoices);
   const editFollowUps = edit(setFollowUps);
   const editHousehold = edit(setHousehold);
 
@@ -105,9 +110,11 @@ export default function ClientReportBuilder({
         next = await getDraftDefaults(analysisId);
       }
       if (keepDraft) {
-        // Keep the advisor's wording; drop selections that no longer exist.
+        // Keep the advisor's wording and choices; drop those for findings that no longer apply.
         const ids = new Set(next.reviews.map((r) => r.finding_id));
-        setFollowUps((current) => Object.fromEntries(Object.entries(current).filter(([id]) => ids.has(id))));
+        const stillListed = <T,>(current: Record<string, T>) => Object.fromEntries(Object.entries(current).filter(([id]) => ids.has(id)));
+        setChoices(stillListed);
+        setFollowUps(stillListed);
         const sameSnapshot =
           next.household !== null &&
           defaults?.household?.household_id === next.household.household_id &&
@@ -120,6 +127,7 @@ export default function ClientReportBuilder({
         );
       } else {
         setSummary(next.client_summary);
+        setChoices({});
         setFollowUps({});
         setHousehold(NO_HOUSEHOLD);
       }
@@ -131,11 +139,14 @@ export default function ClientReportBuilder({
     }
   }
 
+  const included = (review: DraftReview) => choices[review.finding_id] ?? review.include;
+
   function currentDraft(): ReportDraft | null {
     if (!defaults || defaults.brief_id === null) return null;
     return {
       brief_id: defaults.brief_id,
       client_summary: summary,
+      findings: defaults.reviews.map((r) => ({ finding_id: r.finding_id, review_version: r.version, include: included(r) })),
       follow_ups: defaults.reviews
         .filter((r) => r.finding_id in followUps)
         .map((r) => ({ finding_id: r.finding_id, review_version: r.version, client_text: followUps[r.finding_id] })),
@@ -168,7 +179,7 @@ export default function ClientReportBuilder({
         setMessage("The draft changed while the preview was loading. Preview again to review the current draft.");
         return;
       }
-      setPreview({ sha: result.preview_sha256, html: result.html, draft });
+      setPreview({ sha: result.preview_sha256, html: result.html, sources: result.sources, draft });
     } catch (e) {
       if (revision === draftRevision.current) fail(e);
     } finally {
@@ -184,6 +195,7 @@ export default function ClientReportBuilder({
     try {
       const report = await approveReport(analysisId, preview.draft, preview.sha);
       setReports((current) => [report, ...current]);
+      setEdited(false);
       setPreview(null);
       setMessage(`Approved report #${report.id} saved. Its downloads will not change.`);
     } catch (e) {
@@ -203,11 +215,11 @@ export default function ClientReportBuilder({
   }, [sourcesToken]);
 
   return (
-    <section className="rounded-lg border bg-white p-5" aria-label="Client report">
-      <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Client report</h2>
-      <p className="mt-2 max-w-3xl text-sm text-slate-600">
-        Choose what the client sees. Internal advisor notes and household details stay out unless you select
-        them. Approval saves exactly the previewed report, and an approved report cannot be edited afterwards.
+    <section className="panel" aria-label="Client report">
+      <h2 className="panel-title">Client report</h2>
+      <p className="mt-2 max-w-3xl text-sm text-muted">
+        Choose what the client sees. Findings you untick, internal notes and household details stay out. Approval
+        saves exactly the previewed report, and an approved report cannot be edited afterwards.
       </p>
 
       {!defaults && (
@@ -233,21 +245,42 @@ export default function ClientReportBuilder({
           </div>
 
           <fieldset>
-            <legend className="text-sm font-medium">Follow-ups to include</legend>
-            {defaults.reviews.length === 0 && (
-              <p className="mt-2 text-sm text-slate-500">No review items for this analysis.</p>
-            )}
-            <ul className="mt-2 space-y-3">
+            <legend className="text-sm font-medium">Findings the client sees</legend>
+            <p className="mt-1 max-w-prose text-sm text-muted">
+              {defaults.reviews.length === 0
+                ? "This analysis has no findings."
+                : "Resolved findings start unticked. The client reads the sentence shown here, not the one written for you or an AI draft."}
+            </p>
+            <ul className="mt-3 space-y-3">
               {defaults.reviews.map((review) => {
-                const selected = review.finding_id in followUps;
+                const followUp = review.finding_id in followUps;
                 const textId = `report-followup-${review.finding_id}`;
+                const messageId = `report-finding-${review.finding_id}`;
                 return (
-                  <li key={review.finding_id} className="rounded-md border border-slate-200 p-3">
+                  <li key={review.finding_id} className="rounded-md border border-line p-3">
                     <label className="flex items-start gap-2 text-sm">
                       <input
                         type="checkbox"
                         className="mt-1"
-                        checked={selected}
+                        aria-describedby={messageId}
+                        checked={included(review)}
+                        onChange={(e) => editChoices({ ...choices, [review.finding_id]: e.target.checked })}
+                      />
+                      <span className="min-w-0 break-words">
+                        <span className="font-medium">{review.title}</span>{" "}
+                        <span className="text-muted">· {STATUS_LABELS[review.status]}</span>
+                      </span>
+                    </label>
+                    <p id={messageId} className={`mt-1 max-w-prose break-words pl-[21px] text-sm ${included(review) ? "" : "text-muted"}`}>
+                      {included(review) ? "The client reads: " : "Left out: "}
+                      {review.client_message}
+                    </p>
+                    <label className="mt-2 flex items-start gap-2 pl-[21px] text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        aria-label={`Add a follow-up for ${review.title}`}
+                        checked={followUp}
                         onChange={(e) => {
                           const next = { ...followUps };
                           if (e.target.checked) next[review.finding_id] = "";
@@ -255,12 +288,10 @@ export default function ClientReportBuilder({
                           editFollowUps(next);
                         }}
                       />
-                      <span>
-                        {review.title} <span className="text-slate-500">· {STATUS_LABELS[review.status]}</span>
-                      </span>
+                      Add a follow-up
                     </label>
-                    {selected && (
-                      <div className="mt-2 pl-6">
+                    {followUp && (
+                      <div className="mt-2 pl-[21px]">
                         <label htmlFor={textId} className="text-sm">
                           Client-facing text for {review.title}
                         </label>
@@ -273,7 +304,7 @@ export default function ClientReportBuilder({
                           onChange={(e) => editFollowUps({ ...followUps, [review.finding_id]: e.target.value })}
                         />
                         {review.internal_note && (
-                          <div className="mt-2 rounded bg-slate-50 p-2 text-xs text-slate-600">
+                          <div className="mt-2 rounded bg-sunken p-2 text-xs text-muted">
                             <p>
                               Internal note (not included): <span className="whitespace-pre-wrap">{review.internal_note}</span>
                             </p>
@@ -297,7 +328,7 @@ export default function ClientReportBuilder({
           <fieldset>
             <legend className="text-sm font-medium">Household context</legend>
             {!defaults.household && (
-              <p className="mt-2 text-sm text-slate-500">
+              <p className="mt-2 text-sm text-muted">
                 No household snapshot is attached to this analysis, so none can be included.
               </p>
             )}
@@ -311,6 +342,7 @@ export default function ClientReportBuilder({
                   />
                   Include {defaults.household.name} (version {defaults.household.version})
                 </label>
+                {newerVersion(defaults.household) && <p className="pl-6 text-medium">{newerVersion(defaults.household)}</p>}
                 {household.enabled && (
                   <div className="space-y-2 pl-6">
                     {(
@@ -344,14 +376,14 @@ export default function ClientReportBuilder({
               Refresh sources
             </button>
             {incomplete && (
-              <span className="text-xs text-slate-500">Add a summary and client-facing text for each selected follow-up.</span>
+              <span className="text-xs text-muted">Add a summary and client-facing text for each follow-up.</span>
             )}
           </div>
         </fieldset>
       )}
 
       {error && (
-        <div role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+        <div role="alert" className="mt-4 rounded-md border border-transparent bg-high-soft p-3 text-sm text-high">
           {error}
           {stale && (
             <button className={`${SECONDARY} ml-3`} disabled={busy} onClick={() => loadDefaults(true)}>
@@ -360,11 +392,11 @@ export default function ClientReportBuilder({
           )}
         </div>
       )}
-      <p role="status" className="mt-3 text-sm text-emerald-800">{message}</p>
+      <p role="status" className="mt-3 text-sm text-good">{message}</p>
 
       {preview && (
-        <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-3">
-          <p className="text-sm text-amber-900">
+        <div className="mt-4 rounded-md border border-line-strong bg-medium-soft p-3">
+          <p className="text-sm text-medium">
             Review this preview. Approving saves exactly this content and its sources; editing the draft clears the
             preview.
           </p>
@@ -372,8 +404,9 @@ export default function ClientReportBuilder({
             title="Client report preview"
             srcDoc={preview.html}
             sandbox=""
-            className="mt-3 h-[640px] w-full rounded border border-slate-300 bg-white"
+            className="mt-3 h-[640px] w-full rounded border border-line-strong bg-surface"
           />
+          <LeftOut sources={preview.sources} followUps={preview.draft.follow_ups.map((f) => f.finding_id)} />
           <button className={`${PRIMARY} mt-3`} disabled={busy} onClick={approve}>
             {busy ? "Approving…" : "Approve and save report"}
           </button>
@@ -387,8 +420,13 @@ export default function ClientReportBuilder({
             {reports.map((report) => (
               <li key={report.id} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
                 <span>
-                  Report #{report.id} · approved {new Date(report.approved_at).toLocaleString()}
-                  <span className="ml-2 font-mono text-xs text-slate-400">{report.content_sha256.slice(0, 12)}</span>
+                  Report #{report.id} · approved {formatDateTime(report.approved_at)}
+                  <span className="ml-2 font-mono text-xs text-faint">{report.content_sha256.slice(0, 12)}</span>
+                  {report.sources.findings?.some((f) => !f.included) && (
+                    <span className="block text-muted">
+                      Left out: {report.sources.findings.filter((f) => !f.included).map((f) => f.title).join(", ")}
+                    </span>
+                  )}
                 </span>
                 <span className="flex gap-2">
                   {FORMATS.map(({ format, label }) => (
@@ -409,5 +447,32 @@ export default function ClientReportBuilder({
         </div>
       )}
     </section>
+  );
+}
+
+/** What the client will not learn from this report, beside the button that approves it. */
+function LeftOut({ sources, followUps }: { sources: ReportSources; followUps: string[] }) {
+  const findings = sources.findings ?? [];
+  const leftOut = findings.filter((f) => !f.included);
+  return (
+    <div role="group" aria-label="Findings left out" className="mt-3 text-sm">
+      <p className="font-medium">
+        {findings.length === 0
+          ? "This analysis has no findings."
+          : leftOut.length === 0
+            ? `Nothing is left out. The report shows ${findings.length === 1 ? "the only finding" : `all ${findings.length} findings`}.`
+            : `Left out of this report (${leftOut.length} of ${findings.length}):`}
+      </p>
+      {leftOut.length > 0 && (
+        <ul className="mt-1 list-disc space-y-1 pl-5">
+          {leftOut.map((f) => (
+            <li key={f.finding_id} className="break-words">
+              {f.title} · {STATUS_LABELS[f.status]}
+              {followUps.includes(f.finding_id) && ". Its follow-up is in the report."}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
