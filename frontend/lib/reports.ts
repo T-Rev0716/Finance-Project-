@@ -1,4 +1,5 @@
 import { API_BASE, apiFetch, ReviewStatus } from "./api";
+import type { AttachedVersion } from "./households";
 
 export type ReportFormat = "markdown" | "html" | "pdf";
 
@@ -19,15 +20,14 @@ export interface DraftDefaults {
   brief_id: number | null;
   client_summary: string;
   reviews: DraftReview[];
-  household: {
+  household: (AttachedVersion & {
     household_id: number;
-    version: number;
     name: string;
     as_of: string;
     has_priorities: boolean;
     goal_count: number;
     account_count: number;
-  } | null;
+  }) | null;
 }
 
 export interface ReportDraft {

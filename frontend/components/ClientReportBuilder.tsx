@@ -18,6 +18,7 @@ import {
   previewReport,
   reportFileUrl,
 } from "@/lib/reports";
+import { newerVersion } from "@/lib/households";
 import { useUnsaved } from "@/lib/unsaved";
 
 import { STATUS_LABELS } from "./ui";
@@ -341,6 +342,7 @@ export default function ClientReportBuilder({
                   />
                   Include {defaults.household.name} (version {defaults.household.version})
                 </label>
+                {newerVersion(defaults.household) && <p className="pl-6 text-medium">{newerVersion(defaults.household)}</p>}
                 {household.enabled && (
                   <div className="space-y-2 pl-6">
                     {(

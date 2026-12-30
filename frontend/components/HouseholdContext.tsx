@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import type { RiskState } from '@/lib/api';
-import { HouseholdContext as Context, HouseholdListItem, householdRequest } from '@/lib/households';
+import { HouseholdContext as Context, HouseholdListItem, householdRequest, newerVersion } from '@/lib/households';
 import { formatDay } from '@/lib/format';
 
 /** The household's answer in relation to the file's, once the analysis has been read with both. */
@@ -80,6 +80,7 @@ export default function HouseholdContext({ analysisId, sourceName, risk, onAttac
           <p className="mt-1 text-sm text-muted">
             Profile as of {formatDay(context.profile.as_of)} · {context.profile.members.map(m => m.name).join(', ') || 'Members not entered'}
           </p>
+          {newerVersion(context) && <p className="mt-3 rounded-md bg-medium-soft px-3 py-2 text-sm text-medium">{newerVersion(context)}</p>}
           <p className="mt-2 text-sm">{context.profile.priorities || 'Priorities not yet recorded.'}</p>
           <dl className="mt-3 space-y-2 text-sm">
             <div>
@@ -139,10 +140,10 @@ export default function HouseholdContext({ analysisId, sourceName, risk, onAttac
           {confirming && chosen && (
             <div role="group" aria-label="Confirm household attachment" className="mt-4 rounded-md border border-line-strong bg-surface p-4 text-sm">
               <p className="font-medium">Permanently attach this household snapshot?</p>
-              <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
-                <dt className="text-muted">Household</dt><dd>{chosen.name}</dd>
+              <dl className="mt-2 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1">
+                <dt className="text-muted">Household</dt><dd className="break-words">{chosen.name}</dd>
                 <dt className="text-muted">Saved version</dt><dd>{chosen.version}</dd>
-                <dt className="text-muted">Analysis</dt><dd>#{analysisId} · {sourceName}</dd>
+                <dt className="text-muted">Analysis</dt><dd className="break-words">#{analysisId} · {sourceName}</dd>
               </dl>
               <p className="mt-2 text-muted">
                 This cannot be undone or changed later. Confirm that this analysis belongs to this household.

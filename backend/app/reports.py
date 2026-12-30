@@ -21,7 +21,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import compliance, db, reviews
+from . import compliance, db, households, reviews
 from .brief import _HTML_STYLE, _esc, _money, _when, is_current
 from .classification import CASH, EQUITY
 from .client_wording import for_client
@@ -114,16 +114,7 @@ class ReportInvalid(Exception):
 
 def _attached_household(db_path, analysis_id: int) -> dict | None:
     with closing(db._connect(db_path)) as conn:
-        row = conn.execute(
-            """SELECT h.household_id, h.version, v.profile_json FROM analysis_households h
-               JOIN household_versions v ON h.household_id = v.household_id AND h.version = v.version
-               WHERE h.analysis_id = ?""",
-            (analysis_id,),
-        ).fetchone()
-    if row is None:
-        return None
-    return {"household_id": row["household_id"], "version": row["version"],
-            "profile": json.loads(row["profile_json"])}
+        return households.attached(conn, analysis_id)
 
 
 def _default_summary(analysis: dict) -> str:
@@ -156,6 +147,7 @@ def draft_defaults(db_path, analysis_id: int) -> dict:
         ],
         "household": None if household is None else {
             "household_id": household["household_id"], "version": household["version"],
+            "latest_version": household["latest_version"], "latest_saved_at": household["latest_saved_at"],
             "name": household["profile"]["name"], "as_of": household["profile"]["as_of"],
             "has_priorities": bool(household["profile"].get("priorities")),
             "goal_count": len(household["profile"].get("goals", [])),

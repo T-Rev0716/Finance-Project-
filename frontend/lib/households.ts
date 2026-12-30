@@ -1,13 +1,21 @@
 import { apiFetch } from './api';
+import { formatDateTime } from './format';
 
 /** The list in backend/app/account_types.py, which uploaded files use too. A test keeps the two in step. */
 export const ACCOUNT_TYPES = ['Unknown', 'Taxable', 'Individual', 'Joint', 'Savings', 'Traditional IRA', 'Rollover IRA', 'Roth IRA', '401(k)', '403(b)', 'Other'] as const;
+export const CASH_FLOW_KINDS = {
+  income: 'Income',
+  withdrawal: 'Withdrawal from savings or investments',
+  essential: 'Essential spending',
+  discretionary: 'Discretionary spending',
+  irregular: 'Irregular spending',
+} as const;
 
 export type Evidence = 'estimated' | 'confirmed';
 export interface Member { id: string; name: string; retirement_date: string | null }
 export interface Goal { id: string; name: string; priority: 'essential' | 'important' | 'aspirational'; target_date: string | null; amount: string | null }
 export interface Account { id: string; name: string; owner_ids: string[]; account_type: (typeof ACCOUNT_TYPES)[number]; balance: string | null; as_of: string | null; evidence: Evidence }
-export interface CashFlow { id: string; name: string; kind: 'income' | 'essential' | 'discretionary' | 'irregular'; amount: string | null; frequency: 'monthly' | 'annual'; evidence: Evidence }
+export interface CashFlow { id: string; name: string; kind: keyof typeof CASH_FLOW_KINDS; amount: string | null; frequency: 'monthly' | 'annual'; evidence: Evidence }
 export interface Profile {
   name: string; as_of: string; members: Member[]; goals: Goal[]; accounts: Account[]; cash_flows: CashFlow[];
   cash_flow_complete: boolean; priorities: string; risk_tolerance: 'unknown' | 'conservative' | 'moderate' | 'aggressive'; risk_capacity_notes: string;
@@ -16,11 +24,21 @@ export interface Household {
   id: number; version: number; updated_at: string; profile: Profile;
   summary: { known_account_total: string | null; account_total_complete: boolean; valuation_dates: string[]; mixed_valuation_dates: boolean;
     annual_known: Record<CashFlow['kind'], string>; annual_known_expenses: string; monthly_net: string | null; annual_net: string | null;
+    /** Null until the inventory is complete, and while no withdrawal is entered. */
+    monthly_withdrawals: string | null; monthly_after_withdrawals: string | null; annual_after_withdrawals: string | null;
     cash_flow_complete: boolean; estimated_items: number; missing_information: string[] };
 }
 export interface HouseholdListItem { id: number; name: string; version: number }
 export interface HouseholdVersion { version: number; created_at: string; profile: Profile }
-export interface HouseholdContext { household_id: number; version: number; linked_at: string; profile: Profile }
+/** The version an analysis keeps, and the latest one the profile has since. */
+export interface AttachedVersion { version: number; latest_version: number; latest_saved_at: string }
+export interface HouseholdContext extends AttachedVersion { household_id: number; linked_at: string; profile: Profile }
+/** Empty while the attached version is the latest. */
+export function newerVersion({ version, latest_version, latest_saved_at }: AttachedVersion): string {
+  if (!(latest_version > version)) return '';
+  return `Version ${latest_version} of this profile was saved on ${formatDateTime(latest_saved_at)}. This analysis keeps version ${version}. `
+    + 'To use the newer one, analyze the file again and attach it there.';
+}
 export class HouseholdError extends Error { constructor(message: string, public status: number) { super(message); } }
 export async function householdRequest<T>(path: string, method = 'GET', payload?: unknown): Promise<T> {
   const response = await apiFetch(path, { method,

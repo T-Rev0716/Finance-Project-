@@ -18,6 +18,10 @@ and record current income/spending. Save explicitly; reload retains the saved ve
 - Cash-flow periods are monthly or annual. Annual totals use exact Decimal arithmetic;
   monthly net is annual net / 12 rounded half-up to cents for output. Income should be
   take-home; record expenses consistently and avoid duplicate tax deductions.
+- Money taken from savings or investments is a withdrawal. It is never counted as income, because
+  that would hide a shortfall: $2,000 of pension and $3,000 from an IRA against $4,500 of bills is a
+  $2,500 shortfall, not $500 to spare. The page shows what the withdrawals cover beside the balance.
+  The monthly figure after withdrawals is the sum of the two monthly figures shown.
 - Essential, discretionary and irregular spending all count as expenses. Annual repair
   reserves are spread across 12 months. This is a current cash-flow inventory, not a
   scheduled projection. Goal amounts do not automatically count as expenses.
@@ -37,8 +41,9 @@ stale writes. The UI preserves failed drafts and offers explicit discard/reload.
 
 An analysis can attach one saved household version after the advisor confirms the
 association. It is a permanent context link, not a statement that every account appears
-in that CSV. Later profile edits cannot rewrite attached context. To use different
-context, generate a new analysis and attach the correct snapshot. The stored analysis is
+in that CSV. Later profile edits cannot rewrite attached context. When the profile has been saved
+again since, the analysis and the client report builder say which version is newer and when it
+was saved. To use it, generate a new analysis and attach the correct snapshot. The stored analysis is
 never rewritten. Attaching can change which findings count, and only through the risk answer.
 
 Household details are never sent to AI, and a client report includes only what the advisor
