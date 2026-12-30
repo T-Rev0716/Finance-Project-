@@ -4,9 +4,11 @@ export interface TargetRow {
   asset_class: string;
   target_pct: string;
 }
+/** kept: the advisor left this class as it is today, so it holds its exact dollars. */
+export type Target = TargetRow & { kept?: boolean };
 export interface ComparisonInput {
   scope: string;
-  targets: TargetRow[];
+  targets: Target[];
 }
 export interface ComparisonResult {
   scope: string;
@@ -38,6 +40,7 @@ export interface ComparisonResult {
     target_exceeds: boolean | null;
     /** Dollars above the threshold, sent when the rounded share looks equal to it. */
     current_above_by?: string;
+    target_above_by?: string;
   }[];
   statement: string;
 }

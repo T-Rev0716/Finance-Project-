@@ -6,6 +6,7 @@ import { Holding } from "@/lib/api";
 import {
   ComparisonResult,
   SavedComparison,
+  Target,
   TargetRow,
   currentAsTargets,
   fromHundredths,
@@ -26,10 +27,17 @@ function classesIn(holdings: Holding[], scope: string) {
   const values = new Map<string, number>();
   for (const h of holdings) {
     if (scope !== WHOLE_FILE && h.account_type !== scope) continue;
-    values.set(h.asset_class, (values.get(h.asset_class) ?? 0) + h.market_value);
+    const name = tidyLabel(h.asset_class); // Older analyses hold other spellings than saved comparisons.
+    values.set(name, (values.get(name) ?? 0) + h.market_value);
   }
   return [...values].map(([asset_class, value]) => ({ asset_class, value })).sort((a, b) => b.value - a.value);
 }
+
+/** The editor as text. Numbers and words apart: a reset leaves the words, and either can be unsaved. */
+const contents = (scope: string, targets: TargetRow[], ...words: string[]) => ({
+  numbers: JSON.stringify([scope, targets]),
+  words: JSON.stringify(words),
+});
 
 /** Advisor-entered targets against the analyzed file. All arithmetic comes from the server. */
 export default function CompareView({ analysisId, holdings, revision }: {
@@ -45,21 +53,26 @@ export default function CompareView({ analysisId, holdings, revision }: {
   const [name, setName] = useState("");
   const [rationale, setRationale] = useState("");
   const [constraints, setConstraints] = useState("");
-  const [touched, setTouched] = useState(false);
+  const [stored, setStored] = useState({ numbers: "", words: "" }); // The editor as last saved or loaded.
   const [preview, setPreview] = useState<{ key: string; result?: ComparisonResult; error?: string } | null>(null);
   const [saved, setSaved] = useState<SavedComparison[] | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState("");
 
-  const held = new Set(classesIn(holdings, scope).map((c) => c.asset_class));
+  // Where the page starts: the current shares. A target that still equals its share means no change.
+  const start = new Map(currentAsTargets(classesIn(holdings, scope)).map((t) => [t.asset_class, toHundredths(t.target_pct)]));
   const parsed = targets.map((t) => toHundredths(t.target_pct));
+  const kept = targets.map((t, i) => parsed[i] !== null && parsed[i] === start.get(t.asset_class));
   const valid = parsed.every((p) => p !== null);
   const sum = parsed.reduce<number>((total, p) => total + (p ?? 0), 0);
   const ready = valid && sum === 10000;
-  const request = JSON.stringify({ scope, targets });
+  const input = { scope, targets: targets.map((t, i): Target => ({ ...t, kept: kept[i] })) };
+  const request = JSON.stringify(input);
   const key = `${revision} ${request}`;
-  useUnsaved(`compare-${analysisId}`, "allocation comparison", touched);
+  const editor = contents(scope, targets, name, rationale, constraints);
+  const unsaved = (!kept.every(Boolean) && editor.numbers !== stored.numbers) || (!!`${name}${rationale}${constraints}`.trim() && editor.words !== stored.words);
+  useUnsaved(`compare-${analysisId}`, "allocation comparison", unsaved);
 
   useEffect(() => {
     let active = true;
@@ -87,10 +100,9 @@ export default function CompareView({ analysisId, holdings, revision }: {
 
   function edit(action: () => void) {
     action();
-    setTouched(true);
     setMessage("");
   }
-  function changeScope(next: string) {
+  function startFrom(next: string) {
     edit(() => {
       setScope(next);
       setTargets(currentAsTargets(classesIn(holdings, next)));
@@ -106,9 +118,9 @@ export default function CompareView({ analysisId, holdings, revision }: {
     setSaving(true);
     setError(null);
     try {
-      const record = await saveComparison(analysisId, { scope, targets, name, rationale, constraints });
+      const record = await saveComparison(analysisId, { ...input, name, rationale, constraints });
       setSaved((list) => [record, ...(list ?? [])]);
-      setTouched(false);
+      setStored(editor);
       setMessage(`Saved “${record.name}”. Saved comparisons cannot be edited; change the targets and save again to add a revision.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "The comparison could not be saved.");
@@ -117,13 +129,15 @@ export default function CompareView({ analysisId, holdings, revision }: {
     }
   }
   function load(record: SavedComparison) {
-    if (touched && !window.confirm("Replace the unsaved targets in the editor?")) return;
-    setScope(record.input.scope);
-    setTargets(record.input.targets.map((t) => ({ ...t, target_pct: fromHundredths(toHundredths(t.target_pct) ?? 0) })));
-    setName(record.input.name);
-    setRationale(record.input.rationale);
-    setConstraints(record.input.constraints);
-    setTouched(false);
+    if (unsaved && !window.confirm("Replace the unsaved targets in the editor?")) return;
+    const { scope, name, rationale, constraints } = record.input;
+    const targets = record.input.targets.map((t) => ({ asset_class: t.asset_class, target_pct: fromHundredths(toHundredths(t.target_pct) ?? 0) }));
+    setScope(scope);
+    setTargets(targets);
+    setName(name);
+    setRationale(rationale);
+    setConstraints(constraints);
+    setStored(contents(scope, targets, name, rationale, constraints));
     setError(null);
     setMessage(`Loaded “${record.name}” into the editor.`);
   }
@@ -137,10 +151,10 @@ export default function CompareView({ analysisId, holdings, revision }: {
       <div className="grid items-start gap-6 lg:grid-cols-[22rem_minmax(0,1fr)]">
         <section className="panel" aria-label="Target allocation">
           <h2 className="panel-title">Target allocation</h2>
-          <p className="mt-1 text-sm text-muted">Enter the targets you want to discuss. They start at the current allocation.</p>
+          <p className="mt-1 text-sm text-muted">Enter the targets you want to discuss. They start at the current allocation, and a class you leave alone keeps its exact dollars.</p>
           <div className="mt-4">
             <label htmlFor="compare-scope" className="text-sm font-medium">Compare against</label>
-            <select id="compare-scope" className="field mt-1" value={scope} onChange={(e) => changeScope(e.target.value)}>
+            <select id="compare-scope" className="field mt-1" value={scope} onChange={(e) => startFrom(e.target.value)}>
               <option value={WHOLE_FILE}>All holdings in the file</option>
               {accounts.length > 1 && accounts.map((a) => <option key={a} value={a}>{a} holdings only</option>)}
             </select>
@@ -149,7 +163,7 @@ export default function CompareView({ analysisId, holdings, revision }: {
             {targets.map((t, i) => (
               <li key={t.asset_class} className="flex items-center gap-2">
                 <label htmlFor={`target-${i}`} className="min-w-0 flex-1 text-sm">{t.asset_class}<span className="sr-only"> target percent</span></label>
-                {!held.has(t.asset_class) && (
+                {!start.has(t.asset_class) && (
                   <button type="button" className="btn-quiet" onClick={() => edit(() => setTargets(targets.filter((_, n) => n !== i)))} aria-label={`Remove ${t.asset_class}`}>Remove</button>
                 )}
                 <input
@@ -179,7 +193,7 @@ export default function CompareView({ analysisId, holdings, revision }: {
             </div>
             <button type="button" className="btn-secondary min-h-[38px]" disabled={!newClass.trim()} onClick={addClass}>Add</button>
           </div>
-          <button type="button" className="btn-quiet mt-3 -ml-2" onClick={() => changeScope(scope)}>Reset to current allocation</button>
+          <button type="button" className="btn-quiet mt-3 -ml-2" onClick={() => startFrom(scope)}>Reset to current allocation</button>
         </section>
 
         <section className="panel" aria-label="Comparison result">
@@ -301,7 +315,7 @@ function ResultBody({ result }: { result: ComparisonResult }) {
             <li key={t.rule_id}>
               <span className="font-medium">{t.label}</span>, {formatLimit(Number(t.threshold_pct))} review setting:{" "}
               {side(t.current_exceeds, "today", t.current_pct, t.current_highest_pct, t.current_above_by)},{" "}
-              {side(t.target_exceeds, "at the target", t.target_pct, t.target_highest_pct)}.
+              {side(t.target_exceeds, "at the target", t.target_pct, t.target_highest_pct, t.target_above_by)}.
               {(t.current_exceeds === null || t.target_exceeds === null) && " An asset class label leaves this open."}
             </li>
           ))}

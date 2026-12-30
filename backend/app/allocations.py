@@ -4,10 +4,13 @@ The advisor enters the targets; this module only does the arithmetic and records
 It never proposes a target, selects a security, or estimates taxes, costs or returns.
 
 - Exact arithmetic on whole cents, with the same functions the review rules use, so this page
-  and Review cannot disagree about a limit. Values are rounded (half up) only in the returned
-  strings, so rounding never feeds back into a result.
+  and Review cannot disagree about a limit. Shares are rounded (half up) only in the returned
+  strings, and no limit is decided on a rounded value.
 - Targets are percentages with at most two decimals that add up to exactly 100, and
   every asset class held in the chosen scope needs one: 0 must be entered, not implied.
+- Two decimals cannot say exactly what is held today. So a class the advisor leaves alone is
+  marked as kept and holds its exact dollars, and what rounding leaves over goes to the largest
+  class that did change. No dollar appears or disappears.
 - A saved comparison is immutable (database triggers). A revision is a new record.
 
 Comparisons are internal working papers: they are not sent to an LLM and do not appear in
@@ -46,6 +49,7 @@ class _Model(BaseModel):
 class Target(_Model):
     asset_class: str = Field(min_length=1, max_length=60)
     target_pct: Percent
+    kept: bool = Field(default=False, strict=True)  # As it is today: target_pct is only its rounded share.
 
 
 class ComparisonInput(_Model):
@@ -88,18 +92,28 @@ def _side(side: str, share: Measured) -> dict:
     return {
         f"{side}_pct": _two_places(share.pct), f"{side}_exceeds": share.exceeded,
         **({} if share.highest_pct is None else {f"{side}_highest_pct": _two_places(share.highest_pct)}),
+        **({} if share.above_by is None else {f"{side}_above_by": _two_places(share.above_by)}),
     }
 
 
 def _threshold(rule_id: str, label: str, limit: float, wanted: str,
-               current: dict[str, int], total: int, targets: dict[str, Fraction]) -> dict:
-    today = Measured(*bounds(current.items(), wanted), total, limit)
-    target = Measured(*bounds(targets.items(), wanted), 100, limit)
+               current: dict[str, int], wished: dict[str, Fraction], total: int) -> dict:
     return {
         "rule_id": rule_id, "label": label, "threshold_pct": _two_places(limit),
-        **_side("current", today), **_side("target", target),
-        **({} if today.above_by is None else {"current_above_by": _two_places(today.above_by)}),
+        **_side("current", Measured(*bounds(current.items(), wanted), total, limit)),
+        **_side("target", Measured(*bounds(wished.items(), wanted), total, limit)),
     }
+
+
+def _in_whole_cents(wished: dict[str, Fraction], total: int, changed: list[str]) -> dict[str, int]:
+    """The targets as money that adds up to the total. Rounding leftovers go to the largest class that changed."""
+    cents = {name: to_cents(amount / 100)[0] for name, amount in wished.items()}
+    left = total - sum(cents.values())
+    for name in sorted(changed, key=lambda n: (-wished[n], n)):
+        step = max(left, -cents[name])  # Never below zero.
+        cents[name] += step
+        left -= step
+    return cents
 
 
 def compute(analysis: dict, request: ComparisonInput) -> dict:
@@ -118,39 +132,47 @@ def compute(analysis: dict, request: ComparisonInput) -> dict:
     if total <= 0:
         raise ComparisonInvalid("The selected holdings have no market value to compare.")
 
-    targets = {t.asset_class: Fraction(t.target_pct) for t in request.targets}
+    targets = {t.asset_class: t for t in request.targets}
     missing = [name for name in current if name not in targets]
     if missing:
         raise ComparisonInvalid(
             f"Enter a target for every asset class held: {', '.join(sorted(missing))}. Use 0 if the target is none."
         )
+    # In cents: exact for a kept class, otherwise the typed share. The limits below are decided on these.
+    wished = {name: Fraction(t.target_pct) * total / 100 for name, t in targets.items()}
+    for name in (name for name, t in targets.items() if t.kept):
+        held = Fraction(current.get(name, 0))
+        if abs(wished[name] - held) * 10_000 >= total:
+            raise ComparisonInvalid(f"{name} is marked as kept, but {targets[name].target_pct}% is not its share today.")
+        wished[name] = held
+    target_cents = _in_whole_cents(wished, total, [name for name, t in targets.items() if not t.kept])
 
-    rows, moved = [], Fraction(0)
+    rows, moved = [], 0
     for name in sorted(targets, key=lambda n: (-current.get(n, 0), n)):
-        value = current.get(name, 0)
-        target_value = total * targets[name] / 100
-        change = target_value - value
+        value, change = current.get(name, 0), target_cents[name] - current.get(name, 0)
         moved += abs(change)
+        current_pct = _two_places(percent(value, total))
         rows.append({
             "asset_class": name, "held": name in current,
-            "current_value": _two_places(dollars(value)), "current_pct": _two_places(percent(value, total)),
-            "target_pct": _two_places(targets[name]), "target_value": _two_places(dollars(target_value)),
+            "current_value": _two_places(dollars(value)), "current_pct": current_pct,
+            "target_pct": current_pct if targets[name].kept else _two_places(targets[name].target_pct),
+            "target_value": _two_places(dollars(target_cents[name])),
             "difference_pp": _two_places(percent(change, total)), "difference_value": _two_places(dollars(change)),
         })
 
     # The review settings are defined for the whole file, not for a single account type.
     thresholds, settings = [], used_by(analysis["summary"])
     if request.scope == WHOLE_FILE:
-        thresholds.append(_threshold("cash_drag", "Cash", settings.cash_max_pct, CASH, current, total, targets))
+        thresholds.append(_threshold("cash_drag", "Cash", settings.cash_max_pct, CASH, current, wished, total))
         if "Conservative" in (possible := analysis["risk"]["possible"]):
             label = "Equity (Conservative profile)" if len(possible) == 1 else "Equity, if Conservative applies"
             thresholds.append(_threshold("risk_tolerance_mismatch", label, settings.conservative_equity_max_pct,
-                                         EQUITY, current, total, targets))
+                                         EQUITY, current, wished, total))
     return {
         "analysis_id": analysis["id"], "scope": request.scope, "scope_value": _two_places(dollars(total)),
         "holdings_in_scope": len(holdings), "available_scopes": accounts, "rows": rows,
         # Each dollar leaving one class arrives in another, so half the absolute changes.
-        "reallocated_value": _two_places(dollars(moved / 2)), "reallocated_pct": _two_places(percent(moved / 2, total)),
+        "reallocated_value": _two_places(dollars(moved // 2)), "reallocated_pct": _two_places(percent(moved // 2, total)),
         "thresholds": thresholds, "statement": STATEMENT,
     }
 
