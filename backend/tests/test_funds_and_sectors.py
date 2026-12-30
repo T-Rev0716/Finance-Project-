@@ -244,7 +244,7 @@ def test_the_brief_says_how_the_file_was_read(client):
     notes = client.get(f"/analyses/{aid}/brief").json()["sections"]["data_assumptions"]
     assert "Read as funds from the security name, so left out of the single-company check: BND and VTI." in notes
     assert "The file gives no security type for BBB and NVDA, so each is read as one holding, not a fund." in notes
-    assert "The sector check covers recognized sectors, so it does not measure “Diversified” and “Bond”." in notes
+    assert "The sector check covers recognized sectors, so it does not measure “Diversified” or “Bond”." in notes
     assert "“Widgets” is not a sector this review recognizes. The sector check gives a range instead of zero." in notes
 
 

@@ -178,7 +178,7 @@ def _reading_notes(summary: dict) -> list[str]:
                      f"{'it is' if len(assumed) == 1 else 'each is'} read as one holding, not a fund.")
     sectors = [(s["name"], s.get("counted_as")) for s in summary["sector_allocation"]]
     if skipped := [name for name, kind in sectors if kind in (NOT_BROKEN_DOWN, OUTSIDE)]:
-        notes.append(f"The sector check covers recognized sectors, so it does not measure {listed(quoted(skipped), 10)}.")
+        notes.append(f"The sector check covers recognized sectors, so it does not measure {listed(quoted(skipped), 10, 'or')}.")
     if unknown := [name for name, kind in sectors if kind == UNCLASSIFIED]:
         notes.append(f"{listed(quoted(unknown), 10)} {'is not a sector' if len(unknown) == 1 else 'are not sectors'} this review "
                      "recognizes. The sector check gives a range instead of zero.")
@@ -611,6 +611,7 @@ _HTML_STYLE = """
   @media print {
     body { font-size: 13px; margin: 0; max-width: none; padding: 0; }
     @page { margin: 0.6in; }
+    h2 { margin-top: 1.5rem; }
     h2, h3 { page-break-after: avoid; }
     h3, .evidence-item, .review-item, tr, .report-meta, .disclaimer {
       page-break-inside: avoid;

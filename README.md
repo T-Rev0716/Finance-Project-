@@ -39,7 +39,7 @@ Drafts survive moving around the workspace, and leaving one asks first. Light an
 | Storage   | SQLite (analyses, reviews, comparisons, households, briefs, reports, append-only audit log) |
 | PDF export| Headless Chromium via Playwright (renders the same HTML template) |
 | LLM (optional) | OpenAI-compatible `/chat/completions` provider behind the `GENERATORS` registry |
-| Tests     | pytest (288 tests) plus a browser acceptance suite covering every workflow                        |
+| Tests     | pytest (713 tests) plus a browser acceptance suite covering every workflow                        |
 
 shadcn/ui and integrations (FMP/Plaid/SnapTrade/Langfuse) are deliberately deferred. The
 brief generator is deterministic by default; an optional LLM generator (`llm-v1`) drafts
@@ -91,6 +91,8 @@ ticker,security_name,asset_class,sector,shares,market_value,cost_basis,account_t
 - `risk_tolerance`: Conservative, Moderate, Aggressive. If the rows disagree, the advisor is asked to confirm one.
 - Market value is the authoritative amount; percentages are of total portfolio market value.
 - Amounts may be written `60000`, `"60,000.00"` or `"$60,000.00"`. A value with a comma in it needs the quotation marks.
+- The file is read as UTF-8. Excel's plain "CSV" on Windows is not, so it is read as Windows text, and a note shows the names
+  with special characters.
 
 Two columns are optional:
 
@@ -127,7 +129,7 @@ compliance guard, and covered by tests.
 
 | File                        | Demonstrates                                                        |
 |-----------------------------|---------------------------------------------------------------------|
-| `growth_concentrated.csv`   | Single-holding concentration (NVDA 24%), Technology sector 56%, tax-related review consideration |
+| `growth_concentrated.csv`   | Single-company concentration (NVDA 24%), Technology sector 56%, tax-related review consideration |
 | `conservative_mismatch.csv` | Conservative profile with 70% equity, tax-related review consideration (IRA losses correctly ignored) |
 | `retiree_cash_drag.csv`     | 18% cash and a retirement-account loss that produces no tax language |
 | `margaret_retiree_tech_heavy.csv` | "Margaret, 62", the landing page's fictional sample client: AAPL 22%, Technology 40%, Conservative profile with 62% equity, taxable BND loss (IRA loss on JNJ correctly ignored) |

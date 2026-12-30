@@ -35,6 +35,11 @@ identifying anecdotes and photographed client values are not repository fixtures
 7. Current versus proposed, first increment: advisor-entered targets, exact arithmetic,
    percentage-point and dollar differences, rationale, constraints, scope by account type,
    and immutable saved comparisons. See [ALLOCATION-COMPARISON.md](ALLOCATION-COMPARISON.md).
+8. Repairs before the next features, engine 0.3.0 (December 2026): names in a file no longer
+   stop an analysis; limits are decided in whole cents, in one place, and saved with each
+   analysis; funds are told from companies, and a label that leaves a check open is reported
+   instead of guessed; the advisor confirms which risk answer applies when they conflict; the
+   advisor chooses the findings a client report shows, in words written for the client.
 
 Next: deploy the protected demo from `main`, then run the practitioner validation below.
 

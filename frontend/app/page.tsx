@@ -150,7 +150,7 @@ const BRIEF_POINTS = [
 const FOLLOW_THROUGH = [
   {
     title: "Every check, including the quiet ones",
-    body: "Each rule shows what it measured against its threshold, so a result within limits reads as checked, not missing.",
+    body: "Each rule shows what it measured against its threshold, so a result within limits reads as checked, not missing. When the file leaves a check open, it says so and asks you.",
   },
   {
     title: "Decisions with dates",
@@ -264,7 +264,7 @@ function Hero() {
           </h1>
           <p className="mt-6 max-w-xl text-lg leading-relaxed text-slate-600">
             AdvisorLens runs a client portfolio through transparent, rule-based checks, surfaces
-            the items worth discussing, and drafts a client-ready review brief. Every finding is
+            the items worth discussing, and drafts a review brief for the meeting. Every finding is
             traced to a named rule, its threshold, and the source file.
           </p>
           <div className="mt-9 flex flex-wrap items-center gap-3">
@@ -454,7 +454,7 @@ function FollowThrough() {
             src="/samples/workspace-review.png"
             alt="AdvisorLens workspace showing five review checks for the fictional Margaret portfolio, each measured against its threshold"
             width={2360}
-            height={1720}
+            height={1692}
             sizes="(min-width: 1152px) 1104px, 100vw"
             className="h-auto w-full"
           />
