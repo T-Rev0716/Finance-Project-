@@ -109,12 +109,16 @@ attached. It does not manage variables (`variables: { managed: false }`), domain
 replicas.
 
 Railway does **not** read `.railway/` during deploys: the file changes the service only
-when you run `railway config apply`. Until that has been done, the repo-root
-`railway.json` (deprecated Config as Code) supplies these settings at every deploy, and
-Railway stops reading it on **2026-12-01**. A service that has not received the settings
-by then falls back to Railpack with no healthcheck, which does not build this repo.
+when you run `railway config apply`. The repo-root `railway.json` (deprecated Config as
+Code) supplied these settings until **2026-12-01**, when Railway stopped reading it.
 
-**One-time switch, before 2026-12-01.** `apply` changes the live service and may start a
+A service that has not received the settings since then is built from the `Dockerfile` at the
+top of the repository, which Railway looks for by default. That file repeats
+`backend/Dockerfile`, and a test keeps the two the same. Such a service has no healthcheck
+before a new version goes live, so apply the settings as well. GitHub's checks build and
+start this image for every pull request.
+
+**One-time switch.** `apply` changes the live service and may start a
 deployment; merging the `railway.json` removal deploys. You need Railway CLI 5.42.1 or
 newer, Node 22 or newer, and `railway status` showing project `advisorlens-demo`,
 environment `production`, service `advisorlens-api`.

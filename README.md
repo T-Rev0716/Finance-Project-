@@ -39,7 +39,7 @@ Drafts survive moving around the workspace, and leaving one asks first. Light an
 | Storage   | SQLite (analyses, reviews, comparisons, households, briefs, reports, append-only audit log) |
 | PDF export| Headless Chromium via Playwright (renders the same HTML template) |
 | LLM (optional) | OpenAI-compatible `/chat/completions` provider behind the `GENERATORS` registry |
-| Tests     | pytest (713 tests) plus a browser acceptance suite covering every workflow                        |
+| Tests     | pytest (714 tests) plus a browser acceptance suite covering every workflow                        |
 
 shadcn/ui and integrations (FMP/Plaid/SnapTrade/Langfuse) are deliberately deferred. The
 brief generator is deterministic by default; an optional LLM generator (`llm-v1`) drafts
