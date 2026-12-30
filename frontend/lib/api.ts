@@ -1,3 +1,5 @@
+import { REVIEW_SETTINGS } from "./review-settings";
+
 // All API traffic goes to this site's own authenticated server routes, which forward
 // to the analysis service with a server-only credential. No API URL or secret is
 // configured in the browser.
@@ -290,8 +292,11 @@ export async function getAnalysis(id: number): Promise<AnalysisResult> {
       risk_tolerance: stored.risk_tolerance,
       client_goal: stored.client_goal,
     },
-    risk: stored.risk,
-    summary: stored.summary,
+    // While a new version is deployed, these screens can meet a backend that sends neither yet. It used the same limits.
+    risk: stored.risk ?? {
+      possible: [stored.risk_tolerance], file: [{ answer: stored.risk_tolerance, rows: null }], file_complete: true, household: null, confirmed_at: null,
+    },
+    summary: { review_settings: REVIEW_SETTINGS, ...stored.summary },
     flags: stored.flags,
     warnings: stored.warnings,
     disclaimer: FALLBACK_DISCLAIMER,
