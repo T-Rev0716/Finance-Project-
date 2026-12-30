@@ -11,6 +11,8 @@ and record current income/spending. Save explicitly; reload retains the saved ve
 - Empty monetary fields persist as null, not zero. A zero must be explicitly entered.
 - Each listed account is counted once regardless of the number of joint owners.
   A non-null balance requires a valuation date; mixed dates are called out.
+- Account types come from the list that uploaded files use (`backend/app/account_types.py`), plus
+  Other and Unknown.
 - Manual account balances are separate from uploaded holdings, and are not net worth.
   No reconciliation or holding-level account mapping is claimed in this increment.
 - Cash-flow periods are monthly or annual. Annual totals use exact Decimal arithmetic;

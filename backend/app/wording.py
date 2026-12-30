@@ -17,6 +17,13 @@ def counted(number: int, noun: str) -> str:
     return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
+def holding_name(evidence: dict) -> str:
+    """Apple Inc (AAPL), or Alphabet (GOOG and GOOGL) for several securities of one issuer."""
+    if "issuer" in evidence:
+        return f"{evidence['issuer']} ({listed(evidence['tickers'])})"
+    return f"{evidence['security_name']} ({evidence['ticker']})"
+
+
 def with_article(noun: str) -> str:
     """a Taxable, an Individual."""
     return f"{'an' if noun[:1].lower() in 'aeiou' else 'a'} {noun}"

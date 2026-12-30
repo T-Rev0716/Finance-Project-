@@ -3,7 +3,9 @@
 A portfolio CSV must contain one row per holding with these columns:
 ticker, security_name, asset_class, sector, shares, market_value,
 cost_basis, account_type, risk_tolerance, client_goal.
-An optional security_type column says whether a security is one company or a fund.
+Two more are optional. security_type says whether a security is one company or a fund. issuer
+names the company behind it, so that two share classes of one company are added together.
+Any other column is not read, and a note lists it.
 
 Only synthetic sample data is supported in Phase 1 — no brokerage
 connections and no real client data.
@@ -16,11 +18,12 @@ from io import BytesIO, StringIO
 
 import pandas as pd
 
+from .account_types import IN_FILES, RETIREMENT, account_type
 from .classification import (
     CASH, COMPANY, FUND, SECURITY_TYPES, SINGLE, exposure, is_share, security_type, tidy_label, type_from_name,
 )
 from .limits import to_cents
-from .wording import counted, listed, usual
+from .wording import counted, listed, quoted, usual
 
 REQUIRED_COLUMNS = [
     "ticker",
@@ -35,32 +38,23 @@ REQUIRED_COLUMNS = [
     "client_goal",
 ]
 
-OPTIONAL_COLUMNS = ["security_type"]
+OPTIONAL_COLUMNS = ["security_type", "issuer"]
+COLUMNS = [*REQUIRED_COLUMNS, *OPTIONAL_COLUMNS]
 MONEY_COLUMNS = ["market_value", "cost_basis"]
 NUMERIC_COLUMNS = ["shares", *MONEY_COLUMNS]
 
-_NUMBER = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d{1,3})?", re.ASCII | re.IGNORECASE)
+# 60000, 60,000.00 or 6e4. A comma has to group three digits: 60,00 is refused, not read as 6,000.
+_NUMBER = re.compile(r"[+-]?(\d{1,3}(,\d{3})+(\.\d*)?|\d+\.?\d*|\.\d+)(e[+-]?\d{1,3})?", re.ASCII | re.IGNORECASE)
 MAX_AMOUNT = 10**13  # Dollars. Whole cents up to here are exact in every number the app stores or shows.
-ROWS_LISTED = 10
+ROWS_LISTED = COLUMNS_LISTED = 10
+CELL_SHOWN = 40  # Characters of the file's own text in a message about it.
+
+# Said of a security whose issuer is not known. It is not the name of one.
+_NO_ISSUER = frozenset(("", "unknown", "various", "multiple", "other", "none", "na", "n a", "not applicable"))
 
 RISK_ANSWERS = ("Conservative", "Moderate", "Aggressive")
 TO_CONFIRM = "To be confirmed"  # Stands in for the risk answer while the sources disagree. See risk.py.
 GOALS_NAMED = 5
-
-TAXABLE_ACCOUNT_TYPES = {"Taxable", "Individual", "Joint"}
-RETIREMENT_ACCOUNT_TYPES = {"Traditional IRA", "Roth IRA", "401k", "403b", "Rollover IRA"}
-VALID_ACCOUNT_TYPES = TAXABLE_ACCOUNT_TYPES | RETIREMENT_ACCOUNT_TYPES
-
-# Canonical capitalization for a few values whose title-case form is wrong.
-_ACCOUNT_TYPE_CANONICAL = {
-    "traditional ira": "Traditional IRA",
-    "roth ira": "Roth IRA",
-    "rollover ira": "Rollover IRA",
-    "401k": "401k",
-    "401(k)": "401k",
-    "403b": "403b",
-    "403(b)": "403b",
-}
 
 
 class IngestionError(ValueError):
@@ -84,14 +78,47 @@ class Portfolio:
     warnings: list[str] = field(default_factory=list)
 
 
-def _normalize_account_type(value: str) -> str:
-    return _ACCOUNT_TYPE_CANONICAL.get(value.strip().lower(), value.strip().title())
+def _short(text: str) -> str:
+    return text if len(text) <= CELL_SHOWN else f"{text[:CELL_SHOWN - 1].rstrip()}…"
 
 
-def _number(value) -> Decimal | None:
-    """A number exactly as it is written in the file, or None."""
+def _read_table(source) -> pd.DataFrame:
+    """The file as text, under its own column names."""
+    try:
+        # As text: the default would turn amounts into binary fractions before they reach us. And with the header as
+        # a row like any other: pandas would rename a column that appears twice, and shift every column by one when
+        # the rows are longer than the header.
+        table = pd.read_csv(source, skip_blank_lines=True, dtype=str, header=None)
+    except Exception as exc:  # noqa: BLE001 - surface parse failures uniformly
+        longer = re.search(r"Expected (\d+) fields in line (\d+), saw (\d+)", str(exc))
+        raise IngestionError([
+            f"Row {longer[2]} has {longer[3]} values for {longer[1]} columns. A value with a comma in it needs quotation "
+            'marks, as in "60,000".' if longer else f"Could not parse CSV: {exc}"]) from exc
+    table.columns = ["" if pd.isna(name) else str(name).strip() for name in table.iloc[0]]
+    return table.iloc[1:].reset_index(drop=True)
+
+
+def _not_read(table: pd.DataFrame) -> list[str]:
+    """The columns this review does not know, as the file writes them. An empty one without a name is no column."""
+    unknown = [(name, table.iloc[:, i]) for i, name in enumerate(table.columns) if name.lower() not in COLUMNS]
+    names = [quoted([_short(name)])[0] if name else "one without a name" for name, cells in unknown
+             if name or cells.notna().any()]
+    return list(dict.fromkeys(names))
+
+
+def _number(value, column: str) -> Decimal | None:
+    """A number exactly as it is written in the file, or None. An amount of money may have a dollar sign."""
     text = "" if pd.isna(value) else str(value).strip()
-    return Decimal(text) if _NUMBER.fullmatch(text) else None
+    if column in MONEY_COLUMNS:
+        text = re.sub(r"^([+-]?)\$\s*", r"\1", text)
+    return Decimal(text.replace(",", "")) if _NUMBER.fullmatch(text) else None
+
+
+def _not_a_number(value, column: str) -> str:
+    if pd.isna(value) or not str(value).strip():
+        return f"'{column}' is missing."
+    example = "60000 or $60,000.00" if column in MONEY_COLUMNS else "120 or 1,250.5"
+    return f"'{column}' is '{_short(str(value).strip())}', not a number such as {example}."
 
 
 def _security_types(df: pd.DataFrame) -> pd.DataFrame:
@@ -116,6 +143,20 @@ def _security_types(df: pd.DataFrame) -> pd.DataFrame:
                      type_source=pd.Series([source for _, source in pairs], index=df.index, dtype=object))
 
 
+def _issuer_key(written) -> str:
+    """The same for "Alphabet Inc." and "alphabet inc", and empty when no issuer is named."""
+    key = "" if pd.isna(written) else " ".join(re.findall(r"[^\W_]+", str(written).casefold()))
+    return "" if key in _NO_ISSUER else key
+
+
+def _issuers(df: pd.DataFrame) -> pd.Series:
+    """The issuer of every row's security, or None. Given on one row, it settles every row of the ticker."""
+    keys = df["issuer"].map(_issuer_key)
+    named = [(key, " ".join(str(text).split())) for key, text in zip(keys, df["issuer"]) if key]
+    of_ticker, spelling = {ticker: key for ticker, key in zip(df["ticker"], keys) if key}, usual(named)
+    return pd.Series([spelling.get(of_ticker.get(ticker)) for ticker in df["ticker"]], index=df.index, dtype=object)
+
+
 def _client_goals(written: pd.Series) -> list[dict]:
     """Every goal in the file, the most common first. Capitals do not make a second goal."""
     keys = written.str.casefold()
@@ -134,20 +175,19 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
     elif isinstance(source, str) and "\n" in source:
         source = StringIO(source)
 
-    try:
-        # As text: the default would turn amounts into binary fractions before they reach us.
-        df = pd.read_csv(source, skip_blank_lines=True, dtype=str)
-    except Exception as exc:  # noqa: BLE001 - surface parse failures uniformly
-        raise IngestionError([f"Could not parse CSV: {exc}"]) from exc
-
-    df.columns = [str(c).strip().lower() for c in df.columns]
+    table = _read_table(source)
+    names = [name.lower() for name in table.columns]
+    not_read = _not_read(table)
 
     errors: list[str] = []
-    missing = [c for c in REQUIRED_COLUMNS if c not in df.columns]
+    missing = [c for c in REQUIRED_COLUMNS if c not in names]
     if missing:
         raise IngestionError([f"Missing required column(s): {', '.join(missing)}"])
+    if repeated := [c for c in COLUMNS if names.count(c) > 1]:
+        raise IngestionError([f"The column '{c}' appears {names.count(c)} times. Keep one of them." for c in repeated])
 
-    df = df.reindex(columns=[*REQUIRED_COLUMNS, *OPTIONAL_COLUMNS]).copy()
+    table.columns = names
+    df = table[[c for c in COLUMNS if c in names]].reindex(columns=COLUMNS).copy()
     if df.empty:
         raise IngestionError(["CSV contains no holdings rows."])
 
@@ -157,11 +197,11 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
         for idx in df.index[missing_text | df[col].eq("")].tolist():
             errors.append(f"Row {idx + 2}: '{col}' is empty.")
 
-    numbers = {col: [_number(value) for value in df[col]] for col in NUMERIC_COLUMNS}
+    numbers = {col: [_number(value, col) for value in df[col]] for col in NUMERIC_COLUMNS}
     for col, values in numbers.items():
-        for row, value in enumerate(values, start=2):
+        for row, (value, written) in enumerate(zip(values, df[col]), start=2):
             if value is None:
-                errors.append(f"Row {row}: '{col}' must be a finite number (no missing values or infinity).")
+                errors.append(f"Row {row}: {_not_a_number(written, col)}")
             elif value > MAX_AMOUNT:
                 errors.append(f"Row {row}: '{col}' is above the largest number supported ({MAX_AMOUNT:,}).")
 
@@ -172,19 +212,13 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
     df["ticker"] = df["ticker"].str.upper()
 
     df["asset_class"] = df["asset_class"].map(tidy_label)
+    answers, accounts = df["risk_tolerance"].tolist(), df["account_type"].tolist()
     df["risk_tolerance"] = df["risk_tolerance"].str.title()
-    df["account_type"] = df["account_type"].map(_normalize_account_type)
-
-    for idx in df.index[~df["risk_tolerance"].isin(RISK_ANSWERS)].tolist():
-        errors.append(
-            f"Row {idx + 2}: risk_tolerance '{df.at[idx, 'risk_tolerance']}' is not one of "
-            f"{sorted(RISK_ANSWERS)}."
-        )
-    for idx in df.index[~df["account_type"].isin(VALID_ACCOUNT_TYPES)].tolist():
-        errors.append(
-            f"Row {idx + 2}: account_type '{df.at[idx, 'account_type']}' is not one of "
-            f"{sorted(VALID_ACCOUNT_TYPES)}."
-        )
+    df["account_type"] = [account_type(text) for text in accounts]
+    for col, texts, choices in (("risk_tolerance", answers, RISK_ANSWERS), ("account_type", accounts, IN_FILES)):
+        for row, (text, value) in enumerate(zip(texts, df[col]), start=2):
+            if text and value not in choices:
+                errors.append(f"Row {row}: {col} '{_short(text)}' is not one of {listed(choices, len(choices), 'or')}.")
 
     written = ["" if pd.isna(text) else str(text).strip() for text in df["security_type"]]
     df["security_type"] = [security_type(text) or "" for text in written]
@@ -201,10 +235,13 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
                 errors.append(f"Ticker '{ticker}' has conflicting {column} values.")
         if len(set(rows["security_type"]) - {""}) > 1:
             errors.append(f"Ticker '{ticker}' has conflicting security_type values.")
+        if len(set(rows["issuer"].map(_issuer_key)) - {""}) > 1:
+            errors.append(f"Ticker '{ticker}' has conflicting issuer values.")
 
     if errors:
         raise IngestionError(errors)
     df = _security_types(df)
+    df["issuer"] = _issuers(df)
 
     # Equivalent sector spellings should not split an allocation or rule.
     sectors = df["sector"].str.casefold()
@@ -226,9 +263,12 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
 
     df["unrealized_gain_loss_cents"] = df["market_value_cents"] - df["cost_basis_cents"]
     df["unrealized_gain_loss"] = df["unrealized_gain_loss_cents"] / 100
-    df["is_retirement_account"] = df["account_type"].isin(RETIREMENT_ACCOUNT_TYPES)
+    df["is_retirement_account"] = df["account_type"].isin(RETIREMENT)
 
     warnings: list[str] = []
+    if not_read:
+        warnings.append(f"This review does not read {'this column' if len(not_read) == 1 else 'these columns'} of the file: "
+                        f"{listed(not_read, COLUMNS_LISTED)}.")
     if rounded_rows:
         warnings.append(
             f"Amounts with fractions of a cent were rounded to the nearest cent ({_row_list(sorted(rounded_rows))})."

@@ -8,7 +8,7 @@ Findings stored before engine 0.3.0 have no text for a client. A report writes i
 evidence, so it says "holding" where the older evidence does not say whether it is a company.
 """
 from .classification import COMPANY
-from .wording import listed
+from .wording import holding_name, listed
 
 
 def _share(evidence: dict, prefix: str = "") -> str:
@@ -18,9 +18,14 @@ def _share(evidence: dict, prefix: str = "") -> str:
 
 
 def _company(ev: dict) -> tuple[str, str]:
-    kind = "company" if ev.get("security_type") == COMPANY else "holding"
-    return ev["security_name"], (f"One {kind}, {ev['security_name']}, makes up {_share(ev)} of the portfolio. "
-                                 "We would like to talk through how much depends on it.")
+    company, name = ev.get("security_type") == COMPANY, ev.get("issuer") or ev["security_name"]
+    if "issuer" not in ev:
+        start = f"One {'company' if company else 'holding'}, {name}, makes up"
+    elif company:
+        start = f"One company, {holding_name(ev)}, makes up"
+    else:
+        start = f"Holdings issued by {holding_name(ev)} make up"
+    return name, f"{start} {_share(ev)} of the portfolio. We would like to talk through how much depends on it."
 
 
 def _sector(ev: dict) -> tuple[str, str]:

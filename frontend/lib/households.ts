@@ -1,9 +1,12 @@
 import { apiFetch } from './api';
 
+/** The list in backend/app/account_types.py, which uploaded files use too. A test keeps the two in step. */
+export const ACCOUNT_TYPES = ['Unknown', 'Taxable', 'Individual', 'Joint', 'Savings', 'Traditional IRA', 'Rollover IRA', 'Roth IRA', '401(k)', '403(b)', 'Other'] as const;
+
 export type Evidence = 'estimated' | 'confirmed';
 export interface Member { id: string; name: string; retirement_date: string | null }
 export interface Goal { id: string; name: string; priority: 'essential' | 'important' | 'aspirational'; target_date: string | null; amount: string | null }
-export interface Account { id: string; name: string; owner_ids: string[]; account_type: 'Taxable' | 'Traditional IRA' | 'Roth IRA' | '401(k)' | 'Savings' | 'Other' | 'Unknown'; balance: string | null; as_of: string | null; evidence: Evidence }
+export interface Account { id: string; name: string; owner_ids: string[]; account_type: (typeof ACCOUNT_TYPES)[number]; balance: string | null; as_of: string | null; evidence: Evidence }
 export interface CashFlow { id: string; name: string; kind: 'income' | 'essential' | 'discretionary' | 'irregular'; amount: string | null; frequency: 'monthly' | 'annual'; evidence: Evidence }
 export interface Profile {
   name: string; as_of: string; members: Member[]; goals: Goal[]; accounts: Account[]; cash_flows: CashFlow[];

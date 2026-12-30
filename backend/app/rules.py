@@ -22,7 +22,7 @@ from .classification import (
 from .ingestion import Portfolio
 from .limits import Measured, dollars, exceeds, pct_text, percent, share_text, shown
 from .review_settings import REVIEW_SETTINGS, ReviewSettings
-from .wording import listed, quoted, usual, with_article
+from .wording import holding_name, listed, quoted, usual, with_article
 
 
 @dataclass
@@ -72,11 +72,22 @@ def _companies(portfolio: Portfolio):
     """What the company check covers, largest first, and the funds it leaves out.
 
     A single bond or a private stake counts too: it depends on one issuer. Cash and US Treasury
-    securities do not.
+    securities do not. Securities with the same issuer in the file count as one.
     """
     df = portfolio.holdings
     held = df[df["asset_class"].map(exposure) != CASH]
-    return _largest_first(held[~held["security_type"].isin([FUND, TREASURY])], "ticker"), held[held["security_type"] == FUND]
+    counted = held[~held["security_type"].isin([FUND, TREASURY])]
+    together = [f"issuer {issuer}" if issuer else f"ticker {ticker}" for issuer, ticker in zip(counted["issuer"], counted["ticker"])]
+    groups = [rows for _, rows in counted.assign(together=together).groupby("together")]
+    return sorted(groups, key=lambda rows: (-_cents(rows), _tickers(rows))), held[held["security_type"] == FUND]
+
+
+def _identity(rows) -> dict:
+    """The evidence that names one security, or several of the same issuer."""
+    tickers, names = _tickers(rows), usual(zip(rows["ticker"], rows["security_name"]))
+    if len(tickers) > 1:
+        return {"issuer": rows["issuer"].iloc[0], "tickers": tickers}
+    return {"ticker": tickers[0], "security_name": names[tickers[0]]}
 
 
 def _sectors(portfolio: Portfolio):
@@ -103,7 +114,10 @@ def _not_broken_down(rows) -> str:
 
 
 def _one(rows) -> str:
-    return "company" if rows["security_type"].iloc[0] == COMPANY else "holding"
+    """What the rows are together. Shares make it a company, whatever else of it is held."""
+    if (rows["security_type"] == COMPANY).any():
+        return "company"
+    return "holding" if len(_tickers(rows)) == 1 else "issuer"
 
 
 def _weight(share: Measured, prefix: str = "") -> dict:
@@ -117,28 +131,29 @@ def _weight(share: Measured, prefix: str = "") -> dict:
 def rule_single_holding_concentration(portfolio: Portfolio, settings: ReviewSettings) -> list[Flag]:
     """Any one company above its limit. A fund holds many, so it is left out."""
     total, flags = _cents(portfolio.holdings), []
-    for ticker, rows in _companies(portfolio)[0]:
-        value, row = _cents(rows), rows.iloc[0]
+    for rows in _companies(portfolio)[0]:
+        value, identity = _cents(rows), _identity(rows)
         share = Measured(value, value, total, settings.single_company_max_pct)
         if not share.exceeded:
             break
-        name, asset_class = usual(zip(rows["ticker"], rows["security_name"]))[ticker], str(row["asset_class"])
-        shares = is_share(asset_class) and type_from_name(name, asset_class) is None
+        names = usual(zip(rows["ticker"], rows["security_name"]))
+        shares = all(is_share(held) and type_from_name(names[ticker], held) is None
+                     for ticker, held in zip(rows["ticker"], rows["asset_class"]))
         flags.append(
             Flag(
                 rule_id="concentration_single_holding",
                 severity="high",
-                title=f"Concentration review: {ticker}",
+                title=f"Concentration review: {identity.get('issuer') or identity['ticker']}",
                 message=(
-                    f"{name} ({ticker}) is {share.share} of the portfolio{' in directly held shares' if shares else ''}, "
+                    f"{holding_name(identity)} is {share.share} of the portfolio{' in directly held shares' if shares else ''}, "
                     f"{share.above} the {share.limit} review threshold for one {_one(rows)}."
                 ),
                 threshold=f"single company or issuer > {share.limit} of portfolio",
                 evidence={
-                    "ticker": ticker,
-                    "security_name": name,
-                    "security_type": row["security_type"],
-                    "type_source": row["type_source"],
+                    **identity,
+                    "security_type": COMPANY if _one(rows) == "company" else rows["security_type"].iloc[0],
+                    # The weakest source, when several securities count as one.
+                    "type_source": max(rows["type_source"], key=("file", "name", "assumed").index),
                     "market_value": dollars(value),
                     **_weight(share),
                 },
@@ -373,13 +388,16 @@ def _weight_check(rule_id: str, name: str, subject: str | None, share: Measured,
 
 def _company_check(portfolio: Portfolio, limit: float) -> dict:
     total, (companies, funds) = _cents(portfolio.holdings), _companies(portfolio)
-    subject, rows = companies[0] if companies else (None, portfolio.holdings[:0])
+    rows, identity = (companies[0], _identity(companies[0])) if companies else (portfolio.holdings[:0], {})
+    subject = holding_name(identity) if "issuer" in identity else identity.get("ticker")
     notes = [f"{share_text(_cents(funds), total)} is in funds, which this check leaves out."] if _cents(funds) else []
-    if assumed := [(ticker, _one(r)) for i, (ticker, r) in enumerate(companies) if r["type_source"].iloc[0] == "assumed"
-                   and (i == 0 or exceeds(_cents(r), total, limit))]:
-        kind = "one company" if {one for _, one in assumed} == {"company"} else "a single holding"
-        notes.append(f"The file does not give a type for {listed(ticker for ticker, _ in assumed)}, so "
-                     f"{'it is' if len(assumed) == 1 else 'each is'} read as {kind}.")
+    concerned = [r for i, r in enumerate(companies) if i == 0 or exceeds(_cents(r), total, limit)]
+    assumed = {ticker: kind for r in concerned
+               for ticker, kind, source in sorted(zip(r["ticker"], r["security_type"], r["type_source"])) if source == "assumed"}
+    if assumed:
+        kind = "a company" if set(assumed.values()) == {COMPANY} else "a single holding"
+        notes.append(f"The file does not give a type for {listed(assumed)}, so "
+                     f"{'it is' if len(assumed) == 1 else 'each is'} read as {kind}, not a fund.")
     return _weight_check("concentration_single_holding", f"Largest single {_one(rows) if companies else 'company'}", subject,
                          Measured(_cents(rows), _cents(rows), total, limit), " ".join(notes))
 

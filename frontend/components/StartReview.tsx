@@ -73,7 +73,10 @@ export default function StartReview({ onAnalyzed }: { onAnalyzed: (analysisId: n
         >
           <p className="font-medium">Drop a holdings CSV here</p>
           <p className="mt-1 text-sm text-muted">One row per holding, up to 1 MB. Use fictional data only.</p>
-          <p className="mt-1 text-sm text-muted">Optional: a security_type column (Company or Fund). Without it, the type is read from the name.</p>
+          <p className="mt-1 text-sm text-muted">
+            Optional columns: security_type (Company or Fund, otherwise read from the name) and issuer, which adds share classes of one
+            company together.
+          </p>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <button type="button" className="btn-primary" disabled={busy !== null} onClick={() => input.current?.click()}>
               Choose a file

@@ -161,7 +161,7 @@ function Analysis({ result, tab, onTab, onReload, generatorInfo }: {
           <Figure label="Findings resolved" value={progress.total === 0 ? "None raised" : `${progress.resolved} of ${progress.total}`} />
         </dl>
         {result.warnings.length > 0 && (
-          <ul className="mt-4 space-y-1 rounded-md bg-medium-soft px-4 py-3 text-sm text-medium">
+          <ul className="mt-4 space-y-1 break-words rounded-md bg-medium-soft px-4 py-3 text-sm text-medium">
             {result.warnings.map((w) => <li key={w}>{w}</li>)}
           </ul>
         )}

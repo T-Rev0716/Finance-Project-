@@ -57,6 +57,7 @@ def build_summary(portfolio: Portfolio) -> dict:
             "sector": row.sector,
             "security_type": row.security_type,
             "type_source": row.type_source,
+            **({"issuer": row.issuer} if row.issuer else {}),
             "account_type": row.account_type,
             "market_value": dollars(row.market_value_cents),
             "weight_pct": percent(row.market_value_cents, total),

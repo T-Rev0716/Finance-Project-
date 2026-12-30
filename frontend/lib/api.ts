@@ -72,6 +72,8 @@ export interface Holding extends TopHolding {
   /** One company, a fund or a US Treasury security. Absent on cash and older analyses. */
   security_type?: string | null;
   type_source?: "file" | "name" | "assumed" | null;
+  /** Present when the file names the company behind the security. */
+  issuer?: string;
 }
 
 export type RuleCheck =

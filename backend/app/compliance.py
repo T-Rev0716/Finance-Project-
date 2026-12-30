@@ -119,7 +119,7 @@ class Names:
         return [s if _written_like_a_name(s) else s.title() for s in shortest]
 
 
-_NAME_COLUMNS = ("ticker", "security_name", "asset_class", "sector", "account_type")
+_NAME_COLUMNS = ("ticker", "security_name", "asset_class", "sector", "account_type", "issuer")
 
 
 def _strings(value) -> list[str]:
@@ -158,7 +158,8 @@ def _goals(analysis: dict) -> list[str]:
 
 def _security_names(analysis: dict) -> list[str]:
     summary = analysis["summary"]
-    return [row["security_name"] for row in summary.get("holdings") or summary["top_holdings"]]
+    rows = summary.get("holdings") or summary["top_holdings"]
+    return [row[column] for row in rows for column in ("security_name", "issuer") if row.get(column)]
 
 
 def _find(pattern: re.Pattern, text: str, names: Names | None) -> list[str]:

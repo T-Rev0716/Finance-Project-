@@ -110,7 +110,7 @@ def test_a_blank_type_is_read_from_the_name_and_says_so(name, asset_class, kind)
     csv = typed(row(f"X,{name},{asset_class},Energy", 30000, ""), row(BND, 70000, "Fund"))
     portfolio = load_portfolio(csv)
     read = portfolio.holdings.set_index("ticker")[["security_type", "type_source"]].T.to_dict("list")
-    one = {"Company": "one company", "Single holding": "a single holding"}.get(kind)
+    one = {"Company": "a company, not a fund", "Single holding": "a single holding, not a fund"}.get(kind)
     assert read["X"] == [kind, "assumed" if one else "name"] and read["BND"] == ["Fund", "file"]
     check = next(c for c in run_checks(portfolio) if c["rule_id"] == "concentration_single_holding")
     assert (check["status"] == "exceeded") == bool(one)

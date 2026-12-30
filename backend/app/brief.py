@@ -19,7 +19,7 @@ from .classification import FUND, NOT_BROKEN_DOWN, OUTSIDE, UNCLASSIFIED
 from .ingestion import TO_CONFIRM
 from .limits import pct_text
 from .review_settings import ReviewSettings, used_by
-from .wording import listed, quoted, written_day
+from .wording import holding_name, listed, quoted, written_day
 
 DEFAULT_GENERATOR = "deterministic-v1"
 
@@ -79,7 +79,7 @@ def _talking_point(flag: dict, settings: ReviewSettings) -> str:
     rule_id = flag["rule_id"]
     if rule_id == "concentration_single_holding":
         return (
-            f"Review position sizing for {ev['security_name']} ({ev['ticker']}), which represents "
+            f"Review position sizing for {holding_name(ev)}, which represents "
             f"{ev['weight_pct']}% of portfolio value, {_above(ev)} the "
             f"{pct_text(settings.single_company_max_pct)} review threshold."
         )

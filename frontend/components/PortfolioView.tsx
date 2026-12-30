@@ -169,7 +169,7 @@ function Holdings({ holdings }: { holdings: Holding[] }) {
     const matching = holdings.filter(
       (h) =>
         (!account || h.account_type === account) &&
-        words.every((w) => `${h.ticker} ${h.security_name} ${h.sector} ${h.asset_class}`.toLowerCase().includes(w)),
+        words.every((w) => `${h.ticker} ${h.security_name} ${h.issuer ?? ""} ${h.sector} ${h.asset_class}`.toLowerCase().includes(w)),
     );
     const list = combine ? consolidate(matching) : matching;
     return [...list].sort((a, b) => {
@@ -241,6 +241,7 @@ function Holdings({ holdings }: { holdings: Holding[] }) {
                     <span className="block text-xs text-muted">
                       {h.security_type}
                       {h.type_source === "name" ? ", from its name" : h.type_source === "assumed" ? ", assumed" : ""}
+                      {h.issuer && ` · issued by ${h.issuer}`}
                     </span>
                   )}
                 </td>
@@ -276,8 +277,8 @@ function Holdings({ holdings }: { holdings: Holding[] }) {
       </div>
       {holdings.some((h) => h.type_source === "name" || h.type_source === "assumed") && (
         <p className="mt-3 text-xs text-muted">
-          Where the file gives no security_type, a name with ETF or Fund in it is read as a fund and anything else as one company. To correct a
-          holding, add that column (Company or Fund) and analyze the file again.
+          Where the file gives no security_type, a name with ETF or Fund in it is read as a fund and anything else as a company. To correct a
+          holding, add that column (Company or Fund) and analyze the file again. An issuer column adds share classes of one company together.
         </p>
       )}
     </section>

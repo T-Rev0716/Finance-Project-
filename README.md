@@ -51,6 +51,7 @@ narrative language only and requires no API keys unless explicitly enabled.
 backend/
   app/
     ingestion.py    # CSV parsing + validation (schema, numerics, enums)
+    account_types.py # one list of account types for files and household profiles
     classification.py  # what an asset class or sector label counts as, and when a label cannot tell
     analytics.py    # total value, asset/sector allocation, top holdings, unrealized G/L
     review_settings.py # the four limits, in one record saved with each analysis
@@ -85,9 +86,19 @@ ticker,security_name,asset_class,sector,shares,market_value,cost_basis,account_t
 ```
 
 - `asset_class`: Equity, Fixed Income, Cash, …
-- `account_type`: Taxable / Individual / Joint (taxable) or Traditional IRA / Roth IRA / 401k / 403b / Rollover IRA (retirement)
+- `account_type`: Taxable, Individual, Joint or Savings (taxable), or Traditional IRA, Rollover IRA, Roth IRA, 401(k) or 403(b)
+  (retirement). `401k` and `roth ira` are read the same way. Household profiles use the same list.
 - `risk_tolerance`: Conservative, Moderate, Aggressive. If the rows disagree, the advisor is asked to confirm one.
 - Market value is the authoritative amount; percentages are of total portfolio market value.
+- Amounts may be written `60000`, `"60,000.00"` or `"$60,000.00"`. A value with a comma in it needs the quotation marks.
+
+Two columns are optional:
+
+- `security_type`: Company, Fund or US Treasury. Without it, the type is read from the name, and the holdings list says so.
+- `issuer`: the company behind a security. Securities with the same issuer count as one in the company check, so that 11% in
+  GOOG and 11% in GOOGL read as 22% in Alphabet. Without it, every ticker counts on its own.
+
+Any other column is not read, and the analysis names it. A column that appears twice is refused.
 
 ## Five advisor review rules plus one compliance guardrail
 

@@ -59,6 +59,7 @@ const EVIDENCE_LABELS: Record<string, string> = {
   ticker: "Ticker",
   tickers: "Holdings",
   security_name: "Security",
+  issuer: "Issuer",
   market_value: "Market value",
   cash_market_value: "Cash value",
   equity_market_value: "Equity value",

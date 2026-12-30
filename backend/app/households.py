@@ -9,6 +9,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from . import db, reviews
+from .account_types import IN_HOUSEHOLDS
 
 Money = Annotated[Decimal, Field(ge=0, le=1_000_000_000_000, max_digits=15, decimal_places=2, allow_inf_nan=False)]
 Text = Annotated[str, Field(min_length=1, max_length=120)]
@@ -36,7 +37,7 @@ class Account(Model):
     id: Text
     name: Text
     owner_ids: list[Text] = Field(min_length=1, max_length=20)
-    account_type: Literal['Taxable', 'Traditional IRA', 'Roth IRA', '401(k)', 'Savings', 'Other', 'Unknown'] = 'Unknown'
+    account_type: Literal[IN_HOUSEHOLDS] = 'Unknown'
     balance: Money | None = None
     as_of: date | None = None
     evidence: Literal['estimated', 'confirmed'] = 'estimated'
