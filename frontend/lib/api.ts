@@ -176,6 +176,8 @@ export interface SavedAnalysis {
   total_market_value: number;
   flag_count: number;
   has_brief: boolean;
+  /** A decision, note, household, comparison or report was saved on it. */
+  has_saved_work: boolean;
   resolved_count: number;
   in_progress_count: number;
   household_name: string | null;
@@ -228,6 +230,7 @@ export interface Brief {
 }
 
 export interface GeneratorInfo {
+  engine_version: string | null;
   default_brief_generator: string;
   llm_configured: boolean;
   llm_model: string | null;
@@ -238,11 +241,17 @@ export const FALLBACK_DISCLAIMER =
   "Every finding traces to the uploaded file. This is an advisor-support tool and does " +
   "not provide investment, tax, or legal advice.";
 
-export async function fetchSamples(): Promise<string[]> {
+export interface Sample {
+  file: string;
+  /** Tells an earlier analysis of the sample from an edited copy with its name. */
+  sha256: string | undefined;
+}
+
+export async function fetchSamples(): Promise<Sample[]> {
   const res = await apiFetch("/samples");
   if (!res.ok) throw new Error(`Failed to load samples (${res.status})`);
-  const body = await res.json();
-  return body.samples;
+  const body: { samples: string[]; sha256?: Record<string, string> } = await res.json();
+  return body.samples.map((file) => ({ file, sha256: body.sha256?.[file] }));
 }
 
 /** Returns the new analysis ID; the workspace then loads the stored record like any other. */
@@ -309,6 +318,7 @@ export async function fetchGeneratorInfo(): Promise<GeneratorInfo> {
   if (!res.ok) throw new Error(`Failed to load generator info (${res.status})`);
   const body = await res.json();
   return {
+    engine_version: body.engine_version ?? null,
     default_brief_generator: body.default_brief_generator ?? "deterministic-v1",
     llm_configured: Boolean(body.llm_configured),
     llm_model: body.llm_model ?? null,

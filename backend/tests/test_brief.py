@@ -178,6 +178,13 @@ def test_html_evidence_rendered_as_list_not_flattened_row(mismatch_brief):
     assert "risk_tolerance=" not in html
 
 
+def test_a_phone_scrolls_the_wide_table_and_not_the_page(mismatch_brief):
+    """At 390 pixels the holdings table is 61 pixels too wide. verify_workspace.py checks it in a browser."""
+    html = brief_to_html(mismatch_brief)
+    assert "@media screen and (max-width: 600px)" in html and "table.wide { display: block; overflow-x: auto; }" in html
+    assert "<h3>Top holdings</h3><table class='short wide'>" in html
+
+
 def test_html_print_media_rules_present(mismatch_brief):
     html = brief_to_html(mismatch_brief)
     assert "@media print" in html

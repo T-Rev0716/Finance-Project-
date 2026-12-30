@@ -195,7 +195,7 @@ function Analysis({ result, tab, onTab, onReload, generatorInfo }: {
             <AdvisorReviewQueue result={result} revision={revision} onSaved={reviewSaved} onProgress={setProgress} />
             <div className="min-w-0 space-y-6">
               <HouseholdContext analysisId={result.analysis_id} sourceName={result.source_name} risk={result.risk} onAttached={riskAnswerChanged} />
-              <RecordPanel result={result} />
+              <RecordPanel result={result} currentEngine={generatorInfo?.engine_version ?? null} />
             </div>
           </div>
         </div>
@@ -235,7 +235,7 @@ function eventText({ event, detail }: AuditEvent): string {
 }
 
 /** Where the numbers came from, and what has happened to this analysis since. */
-function RecordPanel({ result }: { result: AnalysisResult }) {
+function RecordPanel({ result, currentEngine }: { result: AnalysisResult; currentEngine: string | null }) {
   const [latest, setLatest] = useState(result.audit_log);
   const events = latest.length > result.audit_log.length ? latest : result.audit_log;
   return (
@@ -249,6 +249,12 @@ function RecordPanel({ result }: { result: AnalysisResult }) {
           <div><dt className="text-muted">Engine</dt><dd>v{result.engine_version}</dd></div>
         </div>
       </dl>
+      {currentEngine && currentEngine !== result.engine_version && (
+        <p className="mt-3 rounded-md bg-medium-soft px-3 py-2 text-sm text-medium">
+          The checks have changed since: the engine is now v{currentEngine}, and this analysis keeps the findings of v{result.engine_version}. To use the
+          newer checks, analyze the file again.
+        </p>
+      )}
       <details
         className="mt-3 text-sm"
         onToggle={(e) => {

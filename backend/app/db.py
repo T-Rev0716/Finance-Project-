@@ -254,7 +254,7 @@ def save_brief(db_path: Path | str, analysis_id: int, brief: dict) -> int:
             INSERT INTO briefs (analysis_id, created_at, generator, engine_version, brief_json)
             VALUES (?, ?, ?, ?, ?)
             """,
-            (analysis_id, _now(), brief["generator"], brief["engine_version"], json.dumps(brief)),
+            (analysis_id, _now(), brief["generator"], ENGINE_VERSION, json.dumps(brief)),
         )
         brief_id = int(cur.lastrowid)
         metadata = brief.get("generator_metadata") or {}
@@ -309,6 +309,8 @@ def list_analyses(db_path: Path | str, limit: int = 20) -> list[dict]:
             SELECT a.id, a.created_at, a.source_name, a.file_sha256, a.engine_version,
                    a.risk_tolerance, a.client_goal, a.total_market_value, a.flag_count,
                    EXISTS(SELECT 1 FROM briefs b WHERE b.analysis_id = a.id) AS has_brief,
+                   EXISTS(SELECT 1 FROM audit_log l WHERE l.analysis_id = a.id
+                     AND l.event NOT IN ('analysis_completed', 'brief_generated')) AS has_saved_work,
                    (SELECT COUNT(*) FROM finding_reviews r
                      WHERE r.analysis_id = a.id AND r.status = 'resolved') AS resolved_count,
                    (SELECT COUNT(*) FROM finding_reviews r
@@ -324,7 +326,7 @@ def list_analyses(db_path: Path | str, limit: int = 20) -> list[dict]:
             (limit,),
         )]
         for row in rows:
-            row["has_brief"] = bool(row["has_brief"])
+            row["has_brief"], row["has_saved_work"] = bool(row["has_brief"]), bool(row["has_saved_work"])
             if risk.is_disputed(row["risk_tolerance"], row.pop("household_answer"), row.pop("warnings_json")):
                 analysis = _in_force(conn, row["id"])
                 row["risk_tolerance"] = analysis["risk_tolerance"]

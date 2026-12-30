@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { ImportError, analyzeSample, analyzeUpload, fetchSamples } from "@/lib/api";
+import { ImportError, Sample, SavedAnalysis, analyzeSample, analyzeUpload, fetchSamples } from "@/lib/api";
+import { formatDateTime } from "@/lib/format";
 import { TEMPLATE_URL, sampleDetails } from "@/lib/samples";
 
 import { Loading } from "./ui";
@@ -10,9 +11,19 @@ import { Loading } from "./ui";
 const MAX_BYTES = 1_000_000;
 const SHOWN_PROBLEMS = 8;
 
+/** The analysis to offer when a sample was analyzed before: the latest with saved work, or else the latest. */
+function earlierAnalysis(analyses: SavedAnalysis[], { file, sha256 }: Sample): SavedAnalysis | undefined {
+  const same = analyses.filter((a) => a.source_name === file && a.file_sha256 === sha256);
+  return same.find((a) => a.has_saved_work) ?? same[0];
+}
+
 /** Upload or pick a fictional sample. Reports each file problem on its own line. */
-export default function StartReview({ onAnalyzed }: { onAnalyzed: (analysisId: number) => void }) {
-  const [samples, setSamples] = useState<string[] | null>(null);
+export default function StartReview({ analyses, onOpen }: {
+  /** Saved analyses, the latest first. Null while they load. */
+  analyses: SavedAnalysis[] | null;
+  onOpen: (analysisId: number) => void;
+}) {
+  const [samples, setSamples] = useState<Sample[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [problems, setProblems] = useState<{ file: string; list: string[] } | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -32,7 +43,7 @@ export default function StartReview({ onAnalyzed }: { onAnalyzed: (analysisId: n
     setBusy(label);
     setProblems(null);
     try {
-      onAnalyzed(await action());
+      onOpen(await action());
     } catch (e) {
       const list = e instanceof ImportError ? e.problems : [e instanceof Error ? e.message : "The portfolio could not be analyzed."];
       setProblems({ file: label, list });
@@ -100,25 +111,20 @@ export default function StartReview({ onAnalyzed }: { onAnalyzed: (analysisId: n
         </div>
         <div>
           <p className="text-sm font-medium">Or open a fictional portfolio</p>
-          {samples === null && <Loading>Loading samples…</Loading>}
+          {(samples === null || analyses === null) && <Loading>Loading samples…</Loading>}
           {samples?.length === 0 && <p className="mt-2 text-sm text-muted">Samples are unavailable right now. Reload the page to try again.</p>}
           <ul className="mt-2 grid gap-2 sm:grid-cols-2">
-            {samples?.map((file) => {
-              const { title, summary } = sampleDetails(file);
-              return (
-                <li key={file}>
-                  <button
-                    type="button"
-                    disabled={busy !== null}
-                    onClick={() => run(title, () => analyzeSample(file))}
-                    className="flex h-full w-full flex-col justify-start rounded-md border border-line bg-surface px-4 py-3 text-left transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-50"
-                  >
-                    <span className="block text-sm font-medium">{title}</span>
-                    <span className="mt-0.5 block text-sm text-muted">{summary}</span>
-                  </button>
-                </li>
-              );
-            })}
+            {analyses && samples?.map((sample) => (
+              <li key={sample.file}>
+                <SampleCard
+                  file={sample.file}
+                  earlier={earlierAnalysis(analyses, sample)}
+                  disabled={busy !== null}
+                  onStart={() => run(sampleDetails(sample.file).title, () => analyzeSample(sample.file))}
+                  onOpen={onOpen}
+                />
+              </li>
+            ))}
           </ul>
         </div>
       </div>
@@ -136,4 +142,45 @@ export default function StartReview({ onAnalyzed }: { onAnalyzed: (analysisId: n
       )}
     </section>
   );
+}
+
+/** A sample that was analyzed before offers that analysis first, so that its notes and household are not left behind. */
+function SampleCard({ file, earlier, disabled, onStart, onOpen }: {
+  file: string;
+  earlier: SavedAnalysis | undefined;
+  disabled: boolean;
+  onStart: () => void;
+  onOpen: (analysisId: number) => void;
+}) {
+  const { title, summary } = sampleDetails(file);
+  const card = "flex h-full w-full flex-col justify-start rounded-md border border-line bg-surface px-4 py-3 text-left";
+  const words = (
+    <>
+      <span className="block text-sm font-medium">{title}</span>
+      <span className="mt-0.5 block text-sm text-muted">{summary}</span>
+    </>
+  );
+  if (!earlier) {
+    return (
+      <button type="button" disabled={disabled} onClick={onStart} className={`${card} transition-colors hover:border-accent hover:bg-accent-soft disabled:opacity-50`}>
+        {words}
+      </button>
+    );
+  }
+  return (
+    <div className={card}>
+      {words}
+      <p className="mt-2 text-sm">{openedBefore(earlier)}</p>
+      <div className="mt-auto flex flex-wrap gap-2 pt-3">
+        <button type="button" className="btn-secondary" disabled={disabled} onClick={() => onOpen(earlier.id)} aria-label={`Reopen ${title}`}>Reopen</button>
+        <button type="button" className="btn-quiet" disabled={disabled} onClick={onStart} aria-label={`Start again: ${title}`}>Start again</button>
+      </div>
+    </div>
+  );
+}
+
+function openedBefore(a: SavedAnalysis): string {
+  const findings = a.flag_count === 0 ? "No findings" : `${a.resolved_count} of ${a.flag_count} findings resolved`;
+  return `Analyzed ${formatDateTime(a.created_at)}${a.household_name ? ` for ${a.household_name}` : ""}. ${findings}${
+    a.in_progress_count > 0 ? `, ${a.in_progress_count} in progress` : ""}.`;
 }

@@ -1,11 +1,14 @@
 import io
+import json
+import sqlite3
+from contextlib import closing
 
 import pytest
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
 
-from app import compliance, main
-from tests.conftest import api_client
+from app import compliance, db, main, service
+from tests.conftest import api_client, approve_report, report_draft, save_old_analysis
 
 
 @pytest.fixture
@@ -29,6 +32,66 @@ def test_list_samples(client):
         "margaret_retiree_tech_heavy.csv",
         "retiree_cash_drag.csv",
     ]
+
+
+def test_a_sample_can_be_matched_with_its_earlier_analyses(client):
+    """By fingerprint, because an edited copy may carry a sample's name."""
+    offered = client.get("/samples").json()
+    assert set(offered["sha256"]) == set(offered["samples"])
+    for name in offered["samples"]:
+        client.post(f"/analyze/sample/{name}")
+    saved = client.get("/analyses").json()["analyses"]
+    assert {a["source_name"]: a["file_sha256"] for a in saved} == offered["sha256"]
+
+
+def _decide(client, aid):
+    finding = client.get(f"/analyses/{aid}/reviews").json()["items"][0]
+    return client.put(f"/analyses/{aid}/reviews/{finding['finding_id']}", json={
+        "status": "open", "note": "Ask about it.", "expected_version": finding["version"]})
+
+
+def _attach(client, aid):
+    household = client.post("/households", json={"name": "Fictional household", "as_of": "2026-12-01"}).json()
+    return client.post(f"/analyses/{aid}/household", json={"household_id": household["id"], "expected_version": 1})
+
+
+def _compare(client, aid):
+    targets = [{"asset_class": name, "target_pct": pct} for name, pct in (("Equity", "50"), ("Fixed Income", "50"), ("Cash", "0"))]
+    return client.post(f"/analyses/{aid}/comparisons", json={"name": "Example", "scope": "all", "rationale": "", "targets": targets})
+
+
+def _report(client, aid):
+    client.get(f"/analyses/{aid}/brief")
+    approve_report(client, aid, report_draft(client, aid))
+
+
+@pytest.mark.parametrize("save", [_decide, _attach, _compare, _report])
+def test_the_list_says_whether_anything_was_saved_on_an_analysis(client, save):
+    """The start page offers the earlier analysis that holds the advisor's work, not an untouched one."""
+    worked_on, untouched = (client.post("/analyze/sample/growth_concentrated.csv").json()["analysis_id"] for _ in range(2))
+    client.get(f"/analyses/{untouched}/brief")  # Reading the brief saves nothing of the advisor's.
+    response = save(client, worked_on)
+    assert response is None or response.status_code in (200, 201), response.text
+    saved = {a["id"]: a["has_saved_work"] for a in client.get("/analyses").json()["analyses"]}
+    assert saved == {worked_on: True, untouched: False}
+
+
+@pytest.mark.parametrize("stored", [False, True], ids=["new brief", "brief stored before"])
+def test_a_brief_names_the_engine_that_made_the_analysis(client, monkeypatch, stored):
+    """The header used to name the engine that wrote the brief, and the text the right one."""
+    aid = save_old_analysis(main.DB_PATH, "margaret_retiree_tech_heavy.csv")
+    for module in (db, service, main):
+        monkeypatch.setattr(module, "ENGINE_VERSION", "9.9.9")
+    if stored:
+        brief = {**main.generate_brief(db.get_analysis(main.DB_PATH, aid)), "engine_version": "9.9.9"}
+        db.save_brief(main.DB_PATH, aid, brief)
+    assert client.get(f"/analyses/{aid}/brief").json()["engine_version"] == "0.2.0"
+    for form in ("markdown", "html"):
+        text = client.get(f"/analyses/{aid}/brief/{form}").text
+        assert "0.2.0" in text and "9.9.9" not in text
+    with closing(sqlite3.connect(main.DB_PATH)) as conn:
+        [(writer, text)] = conn.execute("SELECT engine_version, brief_json FROM briefs").fetchall()
+    assert writer == "9.9.9" and json.loads(text)["engine_version"] == ("9.9.9" if stored else "0.2.0")
 
 
 def test_analyze_sample_end_to_end(client):

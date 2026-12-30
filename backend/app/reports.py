@@ -434,7 +434,7 @@ def render_html(content: dict, stamp: dict) -> str:
                     "<p class='scope'>These balances were entered manually and are listed separately from the "
                     "analyzed portfolio. They have not been reconciled with it and may overlap with or differ "
                     "from it. Do not add them to the portfolio totals above.</p>",
-                    "<table><thead><tr><th>Account</th><th>Type</th><th>Owners</th><th>Balance</th>"
+                    "<table class='wide'><thead><tr><th>Account</th><th>Type</th><th>Owners</th><th>Balance</th>"
                     "<th>Valued</th><th>Basis</th></tr></thead><tbody>",
                     *[f"<tr><td>{_esc(a['name'])}</td><td>{_esc(a['account_type'])}</td><td>{_esc(', '.join(a['owners']))}</td>"
                       f"<td>{_amount(a['balance'])}</td><td>{_esc(a['as_of'] or '—')}</td><td>{_esc(a['evidence'])}</td></tr>"

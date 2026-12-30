@@ -37,7 +37,7 @@ export default function Overview({ onOpen, onHistory }: { onOpen: (id: number, t
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold tracking-tight">Portfolio reviews</h1>
-      <StartReview onAnalyzed={(id) => onOpen(id)} />
+      <StartReview onOpen={(id) => onOpen(id)} analyses={analyses ?? (error ? [] : null)} />
       {error && <Alert action={<button className="btn-secondary" onClick={() => setAttempt((a) => a + 1)}>Try again</button>}>{error}</Alert>}
       <section className="panel" aria-label="Follow-ups">
         <h2 className="panel-title">

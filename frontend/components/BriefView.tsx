@@ -143,7 +143,7 @@ function BriefBody({ brief }: { brief: Brief }) {
   const s = brief.sections;
   const model = brief.generator_metadata?.model;
   return (
-    <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_15rem] print:block">
+    <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_15rem] print:block">
       <dl className="grid h-fit grid-cols-2 gap-4 text-sm lg:sticky lg:top-20 lg:order-last lg:grid-cols-1 lg:border-l lg:pl-6">
         <Detail label="Source file">{brief.source_name}</Detail>
         <Detail label="Prepared">{formatDateTime(brief.generated_at)}</Detail>
@@ -152,7 +152,8 @@ function BriefBody({ brief }: { brief: Brief }) {
           {brief.generator === "llm-v1" ? `AI draft, validated${model ? ` (${model})` : ""}` : "Rules and templates, no AI"}
         </Detail>
       </dl>
-      <div className="max-w-3xl space-y-8 text-[15px] leading-relaxed">
+      {/* The file's fingerprint is one word of 64 characters, wider than a phone. */}
+      <div className="max-w-3xl space-y-8 break-words text-[15px] leading-relaxed">
       {brief.generator === FALLBACK_GENERATOR && (
         <p className="rounded-md border border-line bg-sunken px-3 py-2 text-xs text-muted">
           Generated with rule-based fallback because the LLM draft was unavailable or failed

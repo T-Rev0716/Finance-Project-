@@ -14,7 +14,7 @@ Deterministic remains the default; no external API keys are required.
 
 from datetime import datetime, timezone
 
-from . import ENGINE_VERSION, compliance, risk
+from . import compliance, risk
 from .classification import FUND, NOT_BROKEN_DOWN, OUTSIDE, UNCLASSIFIED
 from .ingestion import TO_CONFIRM
 from .limits import pct_text
@@ -419,7 +419,7 @@ def generate_brief(analysis: dict, generator: str | None = None) -> dict:
         "source_name": analysis["source_name"],
         "generator": final_name,
         "generator_metadata": metadata,
-        "engine_version": ENGINE_VERSION,
+        "engine_version": analysis["engine_version"],  # The one that made the figures and findings.
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "sections": sections,
     }
@@ -600,6 +600,14 @@ _HTML_STYLE = """
   .disclaimer { border: 1px solid #cbd5e1; background: #f8fafc; border-radius: 6px;
                 padding: .8rem 1rem; font-size: .82rem; margin-top: .8rem; }
   code { background: #f1f5f9; padding: .1rem .3rem; border-radius: 3px; font-size: .82em; font-weight: 400; }
+  @media screen and (max-width: 600px) {
+    body { margin-top: 1.25rem; padding: 0 1rem 2rem; }
+    table { font-size: .8rem; }
+    th, td { padding: .4rem .3rem; }
+    th.num { white-space: normal; }
+    table.wide { display: block; overflow-x: auto; }  /* A phone scrolls the table, not the page. */
+    .evidence-item ul { columns: 1; }
+  }
   @media print {
     body { font-size: 13px; margin: 0; max-width: none; padding: 0; }
     @page { margin: 0.6in; }
@@ -672,7 +680,7 @@ def brief_to_html(brief: dict) -> str:
         "</ul>",
         _html_alloc_table(snap["asset_allocation"], "Asset allocation"),
         _html_alloc_table(snap["sector_allocation"], "Sector allocation"),
-        "<h3>Top holdings</h3><table class='short'>"
+        "<h3>Top holdings</h3><table class='short wide'>"
         "<thead><tr><th>Ticker</th><th>Name</th><th class='num'>Value</th>"
         "<th class='num'>Weight</th><th class='num'>Unrealized G/L</th></tr></thead><tbody>",
         *[

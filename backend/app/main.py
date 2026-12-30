@@ -59,8 +59,9 @@ def generator_info() -> dict:
 
 @app.get("/samples")
 def list_samples() -> dict:
-    samples = sorted(p.name for p in SAMPLES_DIR.glob("*.csv"))
-    return {"samples": samples}
+    """The fictional portfolios. The fingerprint tells an earlier analysis of one from an edited copy with its name."""
+    files = sorted(SAMPLES_DIR.glob("*.csv"))
+    return {"samples": [p.name for p in files], "sha256": {p.name: db.file_sha256(p.read_bytes()) for p in files}}
 
 
 @app.post("/analyze/sample/{name}")
@@ -104,7 +105,8 @@ def _get_or_generate_brief(
     if not regenerate:
         stored = db.get_latest_brief(DB_PATH, analysis_id)
         if stored is not None and is_current(stored, analysis):
-            return stored
+            # Briefs stored before engine 0.3.0 name the version that wrote them, not the one that made the analysis.
+            return {**stored, "engine_version": analysis["engine_version"]}
     brief = generate_brief(analysis, generator=generator)
     db.save_brief(DB_PATH, analysis_id, brief)
     return brief
