@@ -46,6 +46,23 @@ def verify_review_settings(page, db_path):
         assert not (old := OLD_LIMIT.findall(f'{main.inner_text()} {spoken}')), f'{tab} still shows {old}'
 
 
+def verify_brief_on_a_phone(page):
+    """File names, fingerprints and tables are wider than a phone. The table may scroll, the page may not."""
+    api = SameSiteApi(page)
+    aid = next(a['id'] for a in api.get('/analyses').json()['analyses'] if a['source_name'].startswith('margaret'))
+    assert api.post(f'/analyses/{aid}/brief').status == 200
+    exported = page.context.new_page()
+    for view, show in [
+            (page, lambda: page.goto(f'{APP_ORIGIN}/workspace?analysis={aid}&tab=brief')),
+            (exported, lambda: exported.set_content(api.get(f'/analyses/{aid}/brief/html').text()))]:
+        view.set_viewport_size({'width': WIDTHS['mobile'], 'height': 850})
+        show()
+        expect(view.get_by_role('heading', name='Data Assumptions')).to_be_visible()
+        extra = view.evaluate('document.documentElement.scrollWidth - window.innerWidth')
+        assert extra <= 0, f'The brief overflows by {extra}px: {view.url}'
+    exported.close()
+
+
 def verify_workspace(page, out, db_path):
     api = SameSiteApi(page)
     page.set_viewport_size({'width': 1360, 'height': 900})
@@ -137,6 +154,8 @@ def verify_workspace(page, out, db_path):
     expect(page.get_by_role('region', name='Saved comparisons')).to_contain_text('Browser comparison')
 
     verify_review_settings(page, db_path)
+    verify_brief_on_a_phone(page)
+    page.set_viewport_size({'width': 1360, 'height': 900})
 
     # An unknown analysis explains itself instead of loading forever.
     page.goto(f'{APP_ORIGIN}/workspace?analysis=999999')
@@ -169,5 +188,5 @@ def verify_workspace(page, out, db_path):
         'import-problems-listed', 'upload', 'rule-check-outcomes', 'follow-up-date-and-worklist',
         'draft-survives-browsing', 'discard-needs-confirmation', 'tab-keyboard-back-refresh', 'holdings-search',
         'comparison-blocked-until-100-percent', 'comparison-saved-from-server-figures',
-        'pages-show-the-settings-of-their-analysis', 'unknown-analysis-message',
+        'pages-show-the-settings-of-their-analysis', 'brief-fits-a-phone', 'unknown-analysis-message',
         'deep-link-through-sign-in', 'theme-persists', 'no-horizontal-overflow']}))

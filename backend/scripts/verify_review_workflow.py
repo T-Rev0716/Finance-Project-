@@ -18,7 +18,7 @@ from urllib.request import urlopen
 
 from playwright.sync_api import sync_playwright, expect
 
-from harness_api import APP_ORIGIN, SameSiteApi, sign_in
+from harness_api import APP_ORIGIN, SameSiteApi, sign_in, start_sample
 from verify_access_protection import (verify_before_sign_in, verify_exports_protected_after_workflow,
                                       verify_no_secret_exposure, verify_restore_invalidates_sessions,
                                       verify_sign_out_failures, verify_with_session)
@@ -104,7 +104,7 @@ with tempfile.TemporaryDirectory() as temporary:
             access_checks += verify_sign_out_failures(browser, OUT, creds, backend)
             api = SameSiteApi(page)
             page.goto('http://127.0.0.1:3100/workspace')
-            page.get_by_role('button', name='Concentrated growth').click()
+            start_sample(page, 'Concentrated growth')
             card = page.get_by_role('article').first
             expect(card.get_by_label('Review status')).to_have_value('open')
             card.get_by_label('Review status').select_option('follow_up')
@@ -112,6 +112,9 @@ with tempfile.TemporaryDirectory() as temporary:
             card.get_by_role('button', name='Save review', exact=True).click()
             expect(card.get_by_role('status')).to_have_text('Review saved.')
             page.reload()  # The URL carries the analysis, so a refresh returns to it.
+            expect(page.get_by_role('article').first.get_by_label('Review status')).to_have_value('follow_up')
+            page.goto(f'{APP_ORIGIN}/workspace')
+            page.get_by_role('button', name='Reopen Concentrated growth', exact=True).click()  # Back to its note.
             expect(page.get_by_role('article').first.get_by_label('Review status')).to_have_value('follow_up')
             page.goto(f'{APP_ORIGIN}/workspace')
             page.get_by_role('link', name='History', exact=True).click()
@@ -147,7 +150,7 @@ with tempfile.TemporaryDirectory() as temporary:
             # Existing print endpoint must still yield an actual PDF.
             pdf = api.get(f'/analyses/{aid}/brief/pdf')
             assert pdf.status == 200 and pdf.body().startswith(b'%PDF')
-            (OUT/'result.json').write_text(json.dumps({'status':'passed','checks':['save','reload','resolve-note-required','history','stale-update-conflict','mobile-overflow','no-page-errors','pdf-export']}))
+            (OUT/'result.json').write_text(json.dumps({'status':'passed','checks':['save','reload','sample-reopens-its-notes','resolve-note-required','history','stale-update-conflict','mobile-overflow','no-page-errors','pdf-export']}))
             for name, check in [('household', verify_households), ('report', verify_client_report),
                                 ('workspace', partial(verify_workspace, db_path=backend.db_path))]:
                 try:

@@ -1,8 +1,10 @@
 """Household browser acceptance, called by the isolated workflow harness."""
 import json
+import re
+
 from playwright.sync_api import expect
 
-from harness_api import SameSiteApi
+from harness_api import SameSiteApi, start_sample
 
 
 def verify_households(page, out):
@@ -28,10 +30,16 @@ def verify_households(page, out):
     expect(page.get_by_role('status')).to_have_text('Household saved · version 2.')
     expect(summary.get_by_role('paragraph').filter(has_text='Not established')).to_be_visible()
     page.get_by_label('Cash flow 4 amount (USD)',exact=True).fill('12000')
+    page.get_by_role('button',name='Add cash flow',exact=True).click()
+    page.get_by_label('Cash flow 5 name',exact=True).fill('From joint savings')
+    page.get_by_label('Cash flow 5 category',exact=True).select_option('withdrawal')
+    page.get_by_label('Cash flow 5 amount (USD)',exact=True).fill('1000')
     complete.check()
     page.get_by_role('button',name='Save household',exact=True).click()
     expect(page.get_by_role('status')).to_have_text('Household saved · version 3.')
+    # Money taken from savings is said beside the balance, never added to it.
     expect(summary.get_by_text('$2,600',exact=True)).to_be_visible()
+    expect(summary.get_by_text('Withdrawals of $1,000 a month are not included.',exact=True)).to_be_visible()
     page.get_by_role('button',name='Load saved versions',exact=True).click()
     expect(page.locator('summary').filter(has_text='Version 1 ·')).to_be_visible()
     page.evaluate('window.scrollTo(0,0)')
@@ -55,7 +63,7 @@ def verify_households(page, out):
 
     page.set_viewport_size({'width':1440,'height':1000})
     page.get_by_role('link',name='Overview',exact=True).click()
-    page.get_by_role('button',name='Concentrated growth').first.click()
+    start_sample(page,'Concentrated growth')
     page.get_by_label('Saved household',exact=True).select_option(str(hid))
     page.get_by_role('button',name='Attach snapshot',exact=True).click()
     confirm=page.get_by_role('group',name='Confirm household attachment')
@@ -75,8 +83,9 @@ def verify_households(page, out):
     page.reload()
     expect(page.get_by_text('Browser test household · version 4',exact=True)).to_be_visible()
     expect(page.get_by_text('Changed in another session.',exact=True)).to_be_visible()
+    expect(page.get_by_text(re.compile('^Version 5 of this profile was saved on .* This analysis keeps version 4'))).to_be_visible()
     page.screenshot(path=str(out/'household-attached.png'))
     (out/'household-result.json').write_text(json.dumps({'status':'passed','checks':[
-        'create','reload','unknown-versus-zero','irregular-expense-conversion','inventory-confirmation',
+        'create','reload','unknown-versus-zero','irregular-expense-conversion','withdrawal-is-not-income','inventory-confirmation',
         'history','stale-update-conflict','mobile-overflow','attach-requires-confirmation',
-        'analysis-snapshot-remains-frozen']}))
+        'analysis-snapshot-remains-frozen','newer-version-announced']}))

@@ -10,11 +10,13 @@ import re
 
 from playwright.sync_api import expect
 
-from harness_api import SameSiteApi
+from harness_api import SameSiteApi, start_sample
 from pypdf import PdfReader
 
 INTERNAL_NOTE = 'INTERNAL-ONLY: client mentioned a possible inheritance.'
 CLIENT_TEXT = 'We will revisit position sizing at our next meeting.'
+INCLUDED = 'One company, NVIDIA Corp, makes up 24.0% of the portfolio.'
+LEFT_OUT = 'PayPal'  # The finding whose tick the advisor removes.
 
 
 def _pdf_text(body):
@@ -77,6 +79,7 @@ def verify_client_report(page, out):
     section.get_by_role('checkbox', name=re.compile('^Add a follow-up')).first.check()
     expect(section.get_by_text('Internal note (not included):')).to_be_visible()
     section.get_by_role('textbox', name=re.compile('^Client-facing text for')).fill(CLIENT_TEXT)
+    section.get_by_role('checkbox', name=re.compile('^Tax-related review consideration: PYPL')).uncheck()
     section.get_by_role('checkbox', name=re.compile('^Include Browser test household')).check()
     section.get_by_role('checkbox', name='Priorities').check()
     section.get_by_role('checkbox', name=re.compile('^Account inventory')).check()
@@ -89,6 +92,8 @@ def verify_client_report(page, out):
     expect(frame.get_by_text('DRAFT PREVIEW', exact=False)).to_be_visible()
     expect(frame.get_by_text('not reconciled', exact=False).first).to_be_visible()
     assert INTERNAL_NOTE not in frame.locator('body').inner_text()
+    assert LEFT_OUT not in frame.locator('body').inner_text()
+    expect(section.get_by_role('group', name='Findings left out')).to_contain_text('PYPL')
     section.screenshot(path=str(out / 'report-preview.png'))
 
     # A review edited elsewhere after the preview must block approval.
@@ -133,6 +138,7 @@ def verify_client_report(page, out):
     for fmt, text in texts.items():
         assert INTERNAL_NOTE.split(':')[0] not in text, f'internal note leaked into {fmt}'
         assert CLIENT_TEXT in text, fmt
+        assert INCLUDED in text and LEFT_OUT not in text, f'wrong findings in {fmt}'
         assert 'not reconciled' in text, fmt
 
     # Later source edits must not change the approved downloads.
@@ -155,8 +161,10 @@ def verify_client_report(page, out):
         'delayed-older-preview-rejected', 'internal-note-not-in-preview', 'stale-review-blocks-approval',
         'reload-and-re-preview', 'draft-locked-during-approval', 'approve', 'download-markdown-html-pdf',
         'downloads-match-stored-hashes', 'internal-note-absent-from-all-formats',
-        'unreconciled-inventory-labelled', 'downloads-unchanged-after-source-edits', 'mobile-overflow',
-        'refresh-sources-keeps-draft', 'household-attach-refreshes-report-unselected']}))
+        'unticked-finding-absent-from-all-formats', 'unreconciled-inventory-labelled',
+        'downloads-unchanged-after-source-edits', 'mobile-overflow',
+        'refresh-sources-keeps-draft', 'household-attach-refreshes-report-unselected',
+        'conflicting-risk-answers-shown']}))
 
 
 def _check_sources_refresh(page, out):
@@ -164,7 +172,7 @@ def _check_sources_refresh(page, out):
     api = SameSiteApi(page)
     page.set_viewport_size({'width': 1440, 'height': 1000})
     page.get_by_role('link', name='Overview', exact=True).click()
-    page.get_by_role('button', name='Margaret, retired at 62').first.click()
+    start_sample(page, 'Margaret, retired at 62')
     expect(page.get_by_role('heading', name='Margaret, retired at 62')).to_be_visible()
     page.get_by_role('tab', name='Client report').click()
     aid = api.get(f'/analyses').json()['analyses'][0]['id']
@@ -194,6 +202,8 @@ def _check_sources_refresh(page, out):
     page.get_by_role('group', name='Confirm household attachment').get_by_role(
         'button', name='Confirm permanent attachment', exact=True).click()
     expect(page.get_by_text('This context is fixed to the attached version.', exact=False)).to_be_visible()
+    # The household says moderate and the file Conservative: nobody picks one for the advisor.
+    expect(page.get_by_role('article').first).to_contain_text('Risk answer to confirm: Conservative or Moderate')
     page.get_by_role('tab', name='Client report').click()
     include = section.get_by_role('checkbox', name=re.compile('^Include '))
     expect(include).to_be_visible()
