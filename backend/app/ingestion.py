@@ -14,7 +14,7 @@ connections and no real client data.
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
-from io import BytesIO, StringIO
+from io import StringIO
 
 import pandas as pd
 
@@ -40,14 +40,18 @@ REQUIRED_COLUMNS = [
 
 OPTIONAL_COLUMNS = ["security_type", "issuer"]
 COLUMNS = [*REQUIRED_COLUMNS, *OPTIONAL_COLUMNS]
+TEXT_COLUMNS = ["ticker", "security_name", "asset_class", "sector", "account_type", "risk_tolerance", "client_goal"]
 MONEY_COLUMNS = ["market_value", "cost_basis"]
 NUMERIC_COLUMNS = ["shares", *MONEY_COLUMNS]
 
 # 60000, 60,000.00 or 6e4. A comma has to group three digits: 60,00 is refused, not read as 6,000.
 _NUMBER = re.compile(r"[+-]?(\d{1,3}(,\d{3})+(\.\d*)?|\d+\.?\d*|\.\d+)(e[+-]?\d{1,3})?", re.ASCII | re.IGNORECASE)
 MAX_AMOUNT = 10**13  # Dollars. Whole cents up to here are exact in every number the app stores or shows.
-ROWS_LISTED = COLUMNS_LISTED = 10
+ROWS_LISTED = COLUMNS_LISTED = CELLS_LISTED = 10
 CELL_SHOWN = 40  # Characters of the file's own text in a message about it.
+
+# Cells that say there is no value, as spreadsheets and people write it.
+_NO_VALUE = ("#N/A", "#N/A N/A", "#NA", "<NA>", "N/A", "NA", "NULL", "NaN", "None", "n/a", "nan", "null")
 
 # Said of a security whose issuer is not known. It is not the name of one.
 _NO_ISSUER = frozenset(("", "unknown", "various", "multiple", "other", "none", "na", "n a", "not applicable"))
@@ -82,13 +86,24 @@ def _short(text: str) -> str:
     return text if len(text) <= CELL_SHOWN else f"{text[:CELL_SHOWN - 1].rstrip()}…"
 
 
+def _as_text(data: bytes) -> tuple[str, bool]:
+    """The file as text, and whether its special characters are assumed: Excel saves a plain CSV as Windows text."""
+    if b"\0" not in data:
+        for encoding in ("utf-8-sig", "cp1252"):
+            try:
+                return data.decode(encoding), encoding == "cp1252"
+            except UnicodeDecodeError:
+                continue
+    raise IngestionError(["This is not a CSV text file. Save it from the spreadsheet as “CSV UTF-8” and choose that file."])
+
+
 def _read_table(source) -> pd.DataFrame:
     """The file as text, under its own column names."""
     try:
-        # As text: the default would turn amounts into binary fractions before they reach us. And with the header as
-        # a row like any other: pandas would rename a column that appears twice, and shift every column by one when
-        # the rows are longer than the header.
-        table = pd.read_csv(source, skip_blank_lines=True, dtype=str, header=None)
+        # As text: the default would turn amounts into binary fractions before they reach us. With every word as it is
+        # written: pandas would read the ticker NA as an empty cell. And with the header as a row like any other: pandas
+        # would rename a column that appears twice, and shift every column by one when the rows are longer than the header.
+        table = pd.read_csv(source, skip_blank_lines=True, dtype=str, header=None, keep_default_na=False)
     except Exception as exc:  # noqa: BLE001 - surface parse failures uniformly
         longer = re.search(r"Expected (\d+) fields in line (\d+), saw (\d+)", str(exc))
         raise IngestionError([
@@ -102,8 +117,16 @@ def _not_read(table: pd.DataFrame) -> list[str]:
     """The columns this review does not know, as the file writes them. An empty one without a name is no column."""
     unknown = [(name, table.iloc[:, i]) for i, name in enumerate(table.columns) if name.lower() not in COLUMNS]
     names = [quoted([_short(name)])[0] if name else "one without a name" for name, cells in unknown
-             if name or cells.notna().any()]
+             if name or cells.fillna("").ne("").any()]
     return list(dict.fromkeys(names))
+
+
+def _without_no_values(df: pd.DataFrame) -> pd.DataFrame:
+    """Cells that say N/A, NA or None as empty ones. NA is also a ticker, unless it stands for several securities."""
+    empty, na = df.isin(_NO_VALUE), df["ticker"].eq("NA")
+    if df.loc[na, "security_name"].str.strip().str.casefold().nunique() == 1:
+        empty["ticker"] &= ~na
+    return df.mask(empty)
 
 
 def _number(value, column: str) -> Decimal | None:
@@ -170,8 +193,10 @@ def _row_list(rows: list[int]) -> str:
 
 def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
     """Parse and validate a portfolio CSV from a path, bytes, or file object."""
+    windows_text = False
     if isinstance(source, bytes):
-        source = BytesIO(source)
+        text, windows_text = _as_text(source)
+        source = StringIO(text)
     elif isinstance(source, str) and "\n" in source:
         source = StringIO(source)
 
@@ -187,11 +212,11 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
         raise IngestionError([f"The column '{c}' appears {names.count(c)} times. Keep one of them." for c in repeated])
 
     table.columns = names
-    df = table[[c for c in COLUMNS if c in names]].reindex(columns=COLUMNS).copy()
+    df = _without_no_values(table[[c for c in COLUMNS if c in names]].reindex(columns=COLUMNS))
     if df.empty:
         raise IngestionError(["CSV contains no holdings rows."])
 
-    for col in ["ticker", "security_name", "asset_class", "sector", "account_type", "risk_tolerance", "client_goal"]:
+    for col in TEXT_COLUMNS:
         missing_text = df[col].isna()
         df[col] = df[col].astype("string").fillna("").str.strip()
         for idx in df.index[missing_text | df[col].eq("")].tolist():
@@ -269,6 +294,11 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
     if not_read:
         warnings.append(f"This review does not read {'this column' if len(not_read) == 1 else 'these columns'} of the file: "
                         f"{listed(not_read, COLUMNS_LISTED)}.")
+    special = dict.fromkeys(cell for col in (*TEXT_COLUMNS, "issuer") for cell in df[col] if cell and not cell.isascii())
+    if windows_text and special:
+        warnings.append(f"The file is not saved as UTF-8, so its special characters were read as Windows text: "
+                        f"{listed(quoted(map(_short, special)), CELLS_LISTED)}. If one is wrong, save the file as “CSV UTF-8” "
+                        "and analyze it again.")
     if rounded_rows:
         warnings.append(
             f"Amounts with fractions of a cent were rounded to the nearest cent ({_row_list(sorted(rounded_rows))})."

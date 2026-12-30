@@ -68,6 +68,65 @@ def test_a_byte_order_mark_and_windows_line_ends_change_nothing():
     assert load_portfolio(marked).holdings.equals(load_portfolio(csv).holdings)
 
 
+NESTLE = "NSRGY,Nestlé SA,Equity,Consumer Staples,10,5000,4000,Taxable,Moderate,Growth,Nestlé S.A.,"
+SP500 = "SPX,S&P 500® Index Fund – Class I,Equity,Diversified,10,5000,4000,Taxable,Moderate,Growth,,"
+
+
+def test_a_plain_csv_from_excel_on_windows_is_read_and_its_special_characters_are_shown(client):
+    """Excel saves "CSV (Comma delimited)" as Windows text. It used to be refused with a message about a codec."""
+    csv = with_columns("issuer,Größe", NESTLE, SP500, f"{BND},,")
+    def upload(encoding):
+        return client.post("/analyze/upload", files={"file": ("x.csv", csv.encode(encoding), "text/csv")}).json()
+
+    windows, unicode = upload("cp1252"), upload("utf-8")
+    assert windows["summary"] == unicode["summary"] and windows["flags"] == unicode["flags"]
+    not_read = "This review does not read this column of the file: “Größe”."
+    assert unicode["warnings"] == [not_read]
+    assert windows["warnings"] == [not_read, (
+        "The file is not saved as UTF-8, so its special characters were read as Windows text: “Nestlé SA”, "
+        "“S&P 500® Index Fund – Class I” and “Nestlé S.A.”. If one is wrong, save the file as “CSV UTF-8” and analyze it again.")]
+
+
+def test_windows_text_without_special_characters_in_what_is_read_needs_no_note():
+    csv = with_columns("Größe", f"{VTI.format(1, 1)},x").encode("cp1252")
+    assert load_portfolio(csv).warnings == ["This review does not read this column of the file: “Größe”."]
+
+
+@pytest.mark.parametrize("data", [make_csv([BND]).encode("utf-16"), b"PK\x03\x04\x14\x00\x06\x00", make_csv([BND]).encode() + b"\x81\xff"])
+def test_a_file_that_is_not_text_is_refused_in_plain_words(data):
+    assert problems(data) == [
+        "This is not a CSV text file. Save it from the spreadsheet as “CSV UTF-8” and choose that file."]
+
+
+# --- Cells without a value ---
+
+NA = "NA,{},Equity,Technology,10,{},4000,Taxable,Moderate,Growth"
+
+
+def test_na_is_a_ticker_when_it_stands_for_one_security():
+    """Nano Labs trades as NA. Pandas reads that as an empty cell."""
+    portfolio = load_portfolio(make_csv([NA.format("Nano Labs Ltd", 30000), NA.format("NANO LABS LTD ", 1000), VTI.format(69000, 1)]))
+    assert portfolio.holdings["ticker"].tolist() == ["NA", "NA", "VTI"]
+    assert [f.evidence["ticker"] for f in run_rules(portfolio) if f.rule_id == "concentration_single_holding"] == ["NA"]
+    another = NA.format("Another Company", 1).replace("NA,", "N/A,", 1)
+    assert problems(make_csv([NA.format("Nano Labs Ltd", 1), another])) == ["Row 3: 'ticker' is empty."]
+
+
+def test_na_means_no_ticker_when_it_stands_for_several():
+    """Counted as one security, they would look like one large holding."""
+    assert problems(make_csv([NA.format("Nano Labs Ltd", 12000), VTI.format(1, 1), NA.format("Another Company", 12000)])) == [
+        "Row 2: 'ticker' is empty.", "Row 4: 'ticker' is empty."]
+
+
+@pytest.mark.parametrize("nothing", ["", " ", "N/A", "None", "NaN", "null", "#N/A"])
+def test_a_cell_that_says_there_is_no_value_is_empty(nothing):
+    row = "{},{},Equity,Diversified,1,1,1,Taxable,Moderate,Growth"
+    assert problems(make_csv([row.format(nothing, "Alpha")])) == ["Row 2: 'ticker' is empty."]
+    assert problems(make_csv([row.format("AAA", nothing)])) == ["Row 2: 'security_name' is empty."]
+    optional = load_portfolio(with_columns("security_type,issuer", f"{row.format('AAA', 'Alpha Fund')},{nothing},{nothing}"))
+    assert optional.holdings[["security_type", "type_source", "issuer"]].values.tolist() == [["Fund", "name", None]]
+
+
 # --- Numbers ---
 
 @pytest.mark.parametrize("written,cents", [
