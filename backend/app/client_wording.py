@@ -8,13 +8,14 @@ Findings stored before engine 0.3.0 have no text for a client. A report writes i
 evidence, so it says "holding" where the older evidence does not say whether it is a company.
 """
 from .classification import COMPANY
+from .limits import one_decimal
 from .wording import holding_name, listed
 
 
 def _share(evidence: dict, prefix: str = "") -> str:
     """One decimal, because the sentence mentions no limit."""
     at_least = "at least " if f"{prefix}highest_pct" in evidence else ""
-    return f"{at_least}{evidence[f'{prefix}weight_pct']:.1f}%"
+    return f"{at_least}{one_decimal(evidence[f'{prefix}weight_pct'])}%"
 
 
 def _company(ev: dict) -> tuple[str, str]:

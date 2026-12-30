@@ -9,7 +9,8 @@ import pytest
 
 from app import main
 from app.ingestion import IngestionError, load_portfolio
-from app.limits import exceeds, hidden_excess, percent, to_cents
+from app.limits import exceeds, hidden_excess, one_decimal, pct_text, percent, share_text, shown, to_cents
+from app.rules import run_rules
 from tests.conftest import api_client, make_csv
 
 
@@ -87,6 +88,7 @@ def test_random_amounts_near_every_limit_agree_with_whole_number_arithmetic():
         part = whole * limit // 100 + random.randrange(-1, 2)
         assert exceeds(part, whole, limit) == (100 * part > limit * whole)
     assert exceeds(1251, 10_000, 12.5) and not exceeds(1250, 10_000, 12.5)
+    assert exceeds(334, 1000, 33.3) and not exceeds(333, 1000, 33.3)  # 33.3 has no exact binary form.
 
 
 # --- Whole cents, once, when the file is read ---
@@ -171,7 +173,27 @@ def test_dollars_are_added_only_when_rounding_hides_the_excess():
     assert hidden_excess(1001, 10_000, 10) is None           # 10.01% says it already.
     assert hidden_excess(1000, 10_000, 10) is None           # At the limit: nothing to state.
     assert hidden_excess(100_049_99, 1_000_000_00, 10) == 49.99
-    assert hidden_excess(100_000_01, 1_000_000_01, 10) == 0.01  # 0.9 of a cent is still above.
+    assert hidden_excess(100_000_01, 1_000_000_01, 10) == 0.01  # 0.9 of a cent is still above,
+    assert hidden_excess(35_000_07, 100_000_19, 35) == 0.01     # and so is 0.35, never "$0.00 above".
+
+
+def test_text_never_rounds_a_share_onto_its_limit_or_to_nothing():
+    assert [shown(pct, 20.0) for pct in (19.96, 20.0, 20.04, 20.06, 25.0)] == [
+        "19.96%", "20.0%", "20.04%", "20.1%", "25.0%"]
+    assert [pct_text(pct) for pct in (20.0, 12.5, 12.25)] == ["20.0%", "12.5%", "12.25%"]
+    assert [share_text(cents, 10_000) for cents in (0, 1, 4, 5, 1234)] == [
+        "0.0%", "less than 0.1%", "less than 0.1%", "0.1%", "12.3%"]
+
+
+def test_a_finding_and_the_bar_beside_it_show_the_same_share():
+    """The bar is rounded by the browser. The texts on the right are the ones its Number.toFixed gives."""
+    for pct, text in ((0.25, "0.3"), (1.15, "1.1"), (19.95, "19.9"), (22.25, "22.3"), (22.75, "22.8"), (34.95, "35.0")):
+        assert one_decimal(pct) == text
+    assert shown(22.25, 20.0) == share_text(2225, 10_000) == "22.3%"
+    company = next(f for f in run_rules(load_portfolio(make_csv([
+        _row("AAA", "Equity", "Technology", "22250.00"), _row("CCC", "Fixed Income", "Bond", "77750.00")])))
+        if f.evidence.get("ticker") == "AAA")
+    assert "is 22.3% of the portfolio" in company.message and "makes up 22.3% of the portfolio" in company.client["message"]
 
 
 def test_review_and_compare_show_the_same_rounded_share(client):

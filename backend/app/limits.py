@@ -66,15 +66,20 @@ def pct_text(pct: float) -> str:
     return f"{pct:.1f}%" if round(pct, 1) == round(pct, 2) else f"{pct:.2f}%"
 
 
+def one_decimal(pct: float) -> str:
+    """As the browser writes it: 22.25 is 22.3. Python's own formatting says 22.2, and one page would show both."""
+    return f"{_half_up(Fraction(pct) * 10) / 10:.1f}"
+
+
 def shown(pct: float, limit_pct: float) -> str:
     """A share as text: one decimal, or two when one decimal would make it look equal to its limit."""
-    return f"{pct:.2f}%" if pct != limit_pct and f"{pct:.1f}" == f"{limit_pct:.1f}" else f"{pct:.1f}%"
+    return f"{pct:.2f}%" if pct != limit_pct and one_decimal(pct) == one_decimal(limit_pct) else f"{one_decimal(pct)}%"
 
 
 def share_text(part, whole) -> str:
     """A share as text where no limit is involved. A small amount never reads as nothing."""
     pct = percent(part, whole)
-    return "less than 0.1%" if part and pct < 0.05 else f"{pct:.1f}%"
+    return "less than 0.1%" if part and pct < 0.05 else f"{one_decimal(pct)}%"
 
 
 @dataclass(frozen=True)
