@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from . import ENGINE_VERSION, analytics, db, rules
+from . import ENGINE_VERSION, analytics, db, rules, tieout
 from .ingestion import load_portfolio
 from .review_settings import REVIEW_SETTINGS, ReviewSettings
 
@@ -20,6 +20,7 @@ def analyze_csv(csv_bytes: bytes, source_name: str, db_path: Path | str,
     summary = analytics.build_summary(portfolio)
     summary["review_settings"] = settings.to_dict()
     summary["rule_checks"] = rules.run_checks(portfolio, settings)
+    summary["file_totals"] = tieout.file_totals(csv_bytes)  # The file is not kept. A client report is compared with this.
     flags = [f.to_dict() for f in rules.run_rules(portfolio, settings)]
 
     sha = db.file_sha256(csv_bytes)

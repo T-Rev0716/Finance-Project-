@@ -40,6 +40,9 @@ identifying anecdotes and photographed client values are not repository fixtures
    analysis; funds are told from companies, and a label that leaves a check open is reported
    instead of guessed; the advisor confirms which risk answer applies when they conflict; the
    advisor chooses the findings a client report shows, in words written for the client.
+9. Report check (December 2026): the uploaded file is added up a second time, and no client
+   report is approved while its totals differ from the file or a typed dollar or percent figure
+   has no source and no confirmation. See [CLIENT-REPORTS.md](CLIENT-REPORTS.md#the-report-check).
 
 Next: deploy the protected demo from `main`, then run the practitioner validation below.
 

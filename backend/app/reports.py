@@ -7,21 +7,22 @@ finding is printed in the app's own words for a client (client_wording.py), neve
 in the wording of the brief, which a language model may have drafted.
 
 Approval re-derives the report from current sources and only saves it when it
-matches the previewed digest; the saved content and rendered Markdown/HTML/PDF
-bytes cannot be updated or deleted afterwards (database triggers). This is a
-synthetic-data demo, not an authentication layer.
+matches the previewed digest and the report check finds nothing against it (tieout.py);
+the saved content and rendered Markdown/HTML/PDF bytes cannot be updated or deleted
+afterwards (database triggers). This is a synthetic-data demo, not an authentication
+layer.
 """
 import hashlib
 import json
 from contextlib import closing
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import compliance, db, households, reviews
+from . import compliance, db, households, reviews, tieout
 from .brief import _HTML_STYLE, _esc, _money, _when, is_current
 from .classification import CASH, EQUITY
 from .client_wording import for_client
@@ -85,6 +86,8 @@ class Draft(_Model):
     findings: list[FindingChoice]  # One for every finding, so that none is left out by accident.
     follow_ups: list[FollowUp] = Field(default_factory=list, max_length=50)
     household: HouseholdSelection | None = None
+    # Typed figures without a source in the record, written as in the report. The advisor vouches for each one.
+    confirmed_figures: list[Annotated[str, Field(min_length=1, max_length=300)]] = Field(default_factory=list, max_length=100)
 
     @model_validator(mode="after")
     def unique_findings(self):
@@ -205,7 +208,7 @@ def _household_block(household: dict, selection: HouseholdSelection) -> dict:
     return block
 
 
-def _notes(analysis: dict, rules_shown: set[str], household: dict | None) -> list[str]:
+def _notes(analysis: dict, rules_shown: set[str], household: dict | None, vouched_for: list[str]) -> list[str]:
     """What the client needs to know about the figures.
 
     How the checks read each label, and the review settings, stay in the brief. Here they would
@@ -217,7 +220,11 @@ def _notes(analysis: dict, rules_shown: set[str], household: dict | None) -> lis
     ]
     if household:
         notes.append("Your advisor entered the household details. They are not in that file and were not checked against it.")
-    notes.append("Percentages are shares of the total market value in the file.")
+    if vouched_for:
+        one = len(vouched_for) == 1
+        notes.append(f"Your advisor added the figure{'' if one else 's'} {listed(vouched_for, len(vouched_for))}. "
+                     f"{'It was' if one else 'They were'} not found in that file.")
+    notes.append("Percentages in the points to discuss and in the table are shares of the total market value in the file.")
     for rule_id, word, kind in (("risk_tolerance_mismatch", "Stocks", EQUITY), ("cash_drag", "Cash", CASH)):
         labels = [a["name"] for a in analysis["summary"]["asset_allocation"] if a.get("counted_as", a["name"]) == kind]
         if rule_id in rules_shown and labels != [word]:
@@ -310,9 +317,11 @@ def build(db_path, analysis_id: int, draft: Draft) -> tuple[dict, dict]:
             f"(SHA-256 {analysis['file_sha256'][:12]}…). It does not establish that this file includes "
             "every account the household holds."
         ),
-        "data_notes": _notes(analysis, {flag["rule_id"] for flag in shown}, household),
         "disclaimer": REPORT_DISCLAIMER,
     }
+    check = tieout.check(content, analysis, shown, draft.confirmed_figures)
+    content["data_notes"] = _notes(analysis, {flag["rule_id"] for flag in shown}, household,
+                                   [typed["figure"] for typed in check["typed"] if typed["confirmed"]])
     sources = {
         "analysis_id": analysis_id, "file_sha256": analysis["file_sha256"],
         "engine_version": analysis["engine_version"], "brief_id": brief_id,
@@ -323,6 +332,7 @@ def build(db_path, analysis_id: int, draft: Draft) -> tuple[dict, dict]:
         "findings": [{"finding_id": item["finding_id"], "title": item["flag"]["title"], "version": item["version"],
                       "status": item["status"], "included": include[item["finding_id"]]} for item in findings],
         "reviews": review_refs,
+        "check": check,
     }
     return content, sources
 
@@ -465,6 +475,8 @@ def approve(db_path, analysis_id: int, approval: Approval) -> dict:
     content_sha = digest(content, sources)
     if content_sha != approval.preview_sha256:
         raise ReportConflict("The report changed since your preview. Review the updated preview before approving.")
+    if problems := tieout.problems(sources["check"]):
+        raise ReportInvalid(f"Nothing was approved. {' '.join(problems)}")
     approved_at = db._now()
     with closing(db._connect(db_path)) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")

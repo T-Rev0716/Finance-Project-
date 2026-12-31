@@ -1,4 +1,4 @@
-"""Client report browser acceptance: draft -> preview -> stale-source block -> approve -> download.
+"""Client report browser acceptance: draft -> preview -> stale-source block -> report check -> approve -> download.
 
 Called by verify_review_workflow.py after the household check, with the workspace showing
 an analysis that already has a household snapshot attached.
@@ -17,6 +17,7 @@ INTERNAL_NOTE = 'INTERNAL-ONLY: client mentioned a possible inheritance.'
 CLIENT_TEXT = 'We will revisit position sizing at our next meeting.'
 INCLUDED = 'One company, NVIDIA Corp, makes up 24.0% of the portfolio.'
 LEFT_OUT = 'PayPal'  # The finding whose tick the advisor removes.
+VOUCHED_FOR = 'Your advisor added the figure $885,000. It was not found in that file.'
 
 
 def _pdf_text(body):
@@ -43,6 +44,32 @@ def _wait_until_held(page, pending):
             return
         page.wait_for_timeout(50)
     raise AssertionError('Request was never intercepted.')
+
+
+def _check_figures(page, section, out):
+    """A figure without a source stops the approval until the advisor confirms it, and an edit takes that back."""
+    summary = section.get_by_label('Client-facing summary', exact=True)
+    check = section.get_by_role('group', name='Report check')
+    approve = section.get_by_role('button', name='Approve and save report')
+    expect(check).to_contain_text('match the uploaded file: $')
+    expect(check).to_contain_text('Every dollar and percent figure has a source')
+    expect(approve).to_be_enabled()
+    for typed in (' The house is worth $885,000.', ' It was built in 1998.'):
+        summary.fill(summary.input_value() + typed)
+        section.get_by_role('button', name='Preview report').click()
+        expect(check).to_contain_text('No source found for $885,000. Correct it, remove it, or confirm that you typed it.')
+        confirm = check.get_by_role('checkbox', name='I typed $885,000 and can vouch for it.')
+        expect(confirm).not_to_be_checked()
+        expect(approve).to_be_disabled()
+        check.scroll_into_view_if_needed()
+        page.screenshot(path=str(out / 'report-check.png'))
+        page.set_viewport_size({'width': 390, 'height': 844})
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'Report check mobile overflow'
+        page.set_viewport_size({'width': 1440, 'height': 1000})
+        confirm.check()
+        expect(check).to_contain_text('You confirmed $885,000. Every other dollar and percent figure has a source')
+        expect(confirm).to_be_checked()
+        expect(approve).to_be_enabled()
 
 
 def verify_client_report(page, out):
@@ -111,6 +138,9 @@ def verify_client_report(page, out):
     expect(frame.get_by_text(CLIENT_TEXT, exact=False)).to_be_visible()
     expect(frame.get_by_text('Summary B, edited while the preview was loading.', exact=False)).to_be_visible()
 
+    _check_figures(page, section, out)
+    expect(frame.get_by_text(VOUCHED_FOR, exact=False)).to_be_attached()
+
     # The draft is locked while approval is in flight.
     pending, handler = _hold(page, '**/analyses/*/reports', 'POST')
     section.get_by_role('button', name='Approve and save report').click()
@@ -121,6 +151,7 @@ def verify_client_report(page, out):
     pending[0].continue_()
     page.unroute('**/analyses/*/reports', handler)
     expect(section.get_by_role('status')).to_contain_text('Approved report #1 saved')
+    expect(section.get_by_text('Confirmed by you: $885,000', exact=True)).to_be_visible()
     expect(summary).to_be_enabled()
     section.screenshot(path=str(out / 'report-approved.png'))
 
@@ -140,6 +171,7 @@ def verify_client_report(page, out):
         assert CLIENT_TEXT in text, fmt
         assert INCLUDED in text and LEFT_OUT not in text, f'wrong findings in {fmt}'
         assert 'not reconciled' in text, fmt
+        assert VOUCHED_FOR in text, f'confirmed figure not explained in {fmt}'
 
     # Later source edits must not change the approved downloads.
     hid = record['sources']['household']['household_id']
@@ -159,7 +191,8 @@ def verify_client_report(page, out):
     _check_sources_refresh(page, out)
     (out / 'report-result.json').write_text(json.dumps({'status': 'passed', 'checks': [
         'delayed-older-preview-rejected', 'internal-note-not-in-preview', 'stale-review-blocks-approval',
-        'reload-and-re-preview', 'draft-locked-during-approval', 'approve', 'download-markdown-html-pdf',
+        'reload-and-re-preview', 'figure-without-source-blocks-approval', 'edit-clears-confirmation',
+        'confirmed-figure-explained-in-all-formats', 'draft-locked-during-approval', 'approve', 'download-markdown-html-pdf',
         'downloads-match-stored-hashes', 'internal-note-absent-from-all-formats',
         'unticked-finding-absent-from-all-formats', 'unreconciled-inventory-labelled',
         'downloads-unchanged-after-source-edits', 'mobile-overflow',

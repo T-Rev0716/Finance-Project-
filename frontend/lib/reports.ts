@@ -43,11 +43,22 @@ export interface ReportDraft {
     goals: boolean;
     accounts: boolean;
   } | null;
+  /** Typed figures without a source, as the check writes them, that the advisor vouches for. */
+  confirmed_figures?: string[];
+}
+
+export interface CheckResult {
+  /** What stops the approval comes first. */
+  lines: { state: "stop" | "unknown" | "note" | "ok"; text: string }[];
+  /** Every typed figure without a source, with the sentences it stands in. */
+  typed: { figure: string; found_in: string[]; confirmed: boolean }[];
 }
 
 export interface ReportSources {
   /** Every finding. Reports approved before the tick boxes existed have no list. */
   findings?: { finding_id: string; title: string; status: ReviewStatus; included: boolean }[];
+  /** Reports approved before the check existed have none. */
+  check?: CheckResult;
 }
 
 export interface ReportPreview {
