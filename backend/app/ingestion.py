@@ -86,7 +86,7 @@ def _short(text: str) -> str:
     return text if len(text) <= CELL_SHOWN else f"{text[:CELL_SHOWN - 1].rstrip()}…"
 
 
-def _as_text(data: bytes) -> tuple[str, bool]:
+def as_text(data: bytes) -> tuple[str, bool]:
     """The file as text, and whether its special characters are assumed: Excel saves a plain CSV as Windows text."""
     if b"\0" not in data:
         for encoding in ("utf-8-sig", "cp1252"):
@@ -195,7 +195,7 @@ def load_portfolio(source, source_name: str = "uploaded.csv") -> Portfolio:
     """Parse and validate a portfolio CSV from a path, bytes, or file object."""
     windows_text = False
     if isinstance(source, bytes):
-        text, windows_text = _as_text(source)
+        text, windows_text = as_text(source)
         source = StringIO(text)
     elif isinstance(source, str) and "\n" in source:
         source = StringIO(source)

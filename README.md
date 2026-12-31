@@ -39,7 +39,7 @@ Drafts survive moving around the workspace, and leaving one asks first. Light an
 | Storage   | SQLite (analyses, reviews, comparisons, households, briefs, reports, append-only audit log) |
 | PDF export| Headless Chromium via Playwright (renders the same HTML template) |
 | LLM (optional) | OpenAI-compatible `/chat/completions` provider behind the `GENERATORS` registry |
-| Tests     | pytest (714 tests) plus a browser acceptance suite covering every workflow                        |
+| Tests     | pytest (864 tests) plus a browser acceptance suite covering every workflow                        |
 
 shadcn/ui and integrations (FMP/Plaid/SnapTrade/Langfuse) are deliberately deferred. The
 brief generator is deterministic by default; an optional LLM generator (`llm-v1`) drafts
@@ -63,6 +63,7 @@ backend/
     allocations.py  # current-versus-target comparison (exact Decimal arithmetic)
     households.py   # versioned household profiles and cash flow
     reports.py      # approved client reports with frozen exports
+    tieout.py       # report check: totals against the uploaded file, a source for every typed figure
     security.py     # shared-demo access control
     compliance.py   # banned-phrase guard applied to every generated flag and brief
     brief.py        # Client Portfolio Review Brief generators + Markdown/HTML rendering
@@ -366,7 +367,10 @@ From an analysis, **Client report** lets the advisor write a client-facing summa
 findings the client sees, add follow-ups (with separate client-facing text) and household
 context, preview the exact report, and approve it. Resolved findings start unticked, and the
 approval box lists what is left out. The client reads a sentence written for clients, never the
-advisor's or a language model's. Approval is refused if any cited source changed after the preview.
+advisor's or a language model's. Before approval, the report check adds the uploaded file up a
+second time and stops on any dollar or percent figure it cannot trace, until the advisor corrects,
+removes or confirms it. It shows that a figure is on record, not that it stands beside the right
+holding. Approval is also refused if any cited source changed after the preview.
 Approved reports and their Markdown/HTML/PDF files are stored and cannot be modified, so later
 edits never change an earlier report. Each report states that it covers only the analyzed CSV
 and labels any household account inventory as advisor-entered and unreconciled.

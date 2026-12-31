@@ -21,6 +21,7 @@ import {
 import { newerVersion } from "@/lib/households";
 import { useUnsaved } from "@/lib/unsaved";
 
+import ReportCheck from "./ReportCheck";
 import { STATUS_LABELS } from "./ui";
 
 const FORMATS: { format: ReportFormat; label: string }[] = [
@@ -55,6 +56,8 @@ export default function ClientReportBuilder({
   const [followUps, setFollowUps] = useState<Record<string, string>>({});
   const [household, setHousehold] = useState<HouseholdChoice>(NO_HOUSEHOLD);
   const [preview, setPreview] = useState<{ sha: string; html: string; sources: ReportSources; draft: ReportDraft } | null>(null);
+  // Ticks in the report check, until the preview with them has loaded. From then on the preview holds them.
+  const [confirming, setConfirming] = useState<string[] | null>(null);
   const [reports, setReports] = useState<ApprovedReport[]>([]);
   const [busy, setBusy] = useState(false);
   const [approving, setApproving] = useState(false);
@@ -64,6 +67,7 @@ export default function ClientReportBuilder({
   // Bumped on every draft or source change; a preview response is only accepted for the
   // revision it was requested for, so a slow response can't revive an outdated draft.
   const draftRevision = useRef(0);
+  const latestPreview = useRef(0);
   const [edited, setEdited] = useState(false);
   useUnsaved(`report-${analysisId}`, "client report draft", edited);
 
@@ -166,25 +170,42 @@ export default function ClientReportBuilder({
   const draft = currentDraft();
   const incomplete = !draft || !summary.trim() || Object.values(followUps).some((text) => !text.trim());
 
-  async function runPreview() {
-    if (!draft) return;
+  async function runPreview(draft: ReportDraft) {
     const revision = draftRevision.current;
+    const request = ++latestPreview.current;
+    const isLatest = () => request === latestPreview.current;
     setBusy(true);
     setError(null);
     setStale(false);
     setMessage("");
     try {
       const result = await previewReport(analysisId, draft);
+      if (!isLatest()) return;
       if (revision !== draftRevision.current) {
         setMessage("The draft changed while the preview was loading. Preview again to review the current draft.");
         return;
       }
       setPreview({ sha: result.preview_sha256, html: result.html, sources: result.sources, draft });
     } catch (e) {
-      if (revision === draftRevision.current) fail(e);
+      if (isLatest() && revision === draftRevision.current) fail(e);
     } finally {
-      setBusy(false);
+      if (isLatest()) {
+        setConfirming(null);
+        setBusy(false);
+      }
     }
+  }
+
+  // A confirmation belongs to the previewed text, so an edit, which clears the preview, clears it too.
+  const confirmed = confirming ?? preview?.draft.confirmed_figures ?? [];
+  const stopped = preview?.sources.check?.lines.some((line) => line.state === "stop") ?? false;
+
+  function confirmFigure(figure: string, vouched: boolean) {
+    if (!preview) return;
+    const others = confirmed.filter((f) => f !== figure);
+    const next = vouched ? [...others, figure] : others;
+    setConfirming(next);
+    runPreview({ ...preview.draft, confirmed_figures: next });
   }
 
   async function approve() {
@@ -369,7 +390,7 @@ export default function ClientReportBuilder({
           </fieldset>
 
           <div className="flex flex-wrap items-center gap-3">
-            <button className={PRIMARY} disabled={busy || incomplete} onClick={runPreview}>
+            <button className={PRIMARY} disabled={busy || incomplete} onClick={() => draft && runPreview(draft)}>
               {busy && !preview ? "Working…" : "Preview report"}
             </button>
             <button className={SECONDARY} disabled={busy} onClick={() => loadDefaults(true)}>
@@ -407,9 +428,15 @@ export default function ClientReportBuilder({
             className="mt-3 h-[640px] w-full rounded border border-line-strong bg-surface"
           />
           <LeftOut sources={preview.sources} followUps={preview.draft.follow_ups.map((f) => f.finding_id)} />
-          <button className={`${PRIMARY} mt-3`} disabled={busy} onClick={approve}>
-            {busy ? "Approving…" : "Approve and save report"}
-          </button>
+          {preview.sources.check && (
+            <ReportCheck check={preview.sources.check} confirmed={confirmed} disabled={approving} onConfirm={confirmFigure} />
+          )}
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button className={PRIMARY} disabled={busy || stopped} onClick={approve}>
+              {approving ? "Approving…" : "Approve and save report"}
+            </button>
+            {stopped && <span className="text-sm text-medium">Settle what stops the approval first.</span>}
+          </div>
         </div>
       )}
 
@@ -425,6 +452,11 @@ export default function ClientReportBuilder({
                   {report.sources.findings?.some((f) => !f.included) && (
                     <span className="block text-muted">
                       Left out: {report.sources.findings.filter((f) => !f.included).map((f) => f.title).join(", ")}
+                    </span>
+                  )}
+                  {report.sources.check?.typed.some((t) => t.confirmed) && (
+                    <span className="block text-muted">
+                      Confirmed by you: {report.sources.check.typed.filter((t) => t.confirmed).map((t) => t.figure).join(", ")}
                     </span>
                   )}
                 </span>
